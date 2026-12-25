@@ -231,10 +231,10 @@ fn select_stop_swatch(
     anchor_swatch: Option<&'static PaletteSwatch>,
     palette: JournalPalette,
 ) -> &'static PaletteSwatch {
-    if let (Some((_, anchor_lab)), Some(swatch)) = (anchor, anchor_swatch) {
-        if hue_delta(source_lab, anchor_lab) <= MULTI_HUE_ANGLE_THRESHOLD_RAD {
-            return swatch;
-        }
+    if let (Some((_, anchor_lab)), Some(swatch)) = (anchor, anchor_swatch)
+        && hue_delta(source_lab, anchor_lab) <= MULTI_HUE_ANGLE_THRESHOLD_RAD
+    {
+        return swatch;
     }
     nearest_swatch(source_lab, palette.swatches())
 }

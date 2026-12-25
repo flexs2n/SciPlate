@@ -476,14 +476,14 @@ impl SceneState {
 
         let cut_s = projection.arc_length;
         for protein in &mut self.proteins {
-            if protein.snapped_membrane_id.as_deref() == Some(membrane_id) {
-                if let Some(s) = protein.snapped_arc_length {
-                    if s <= cut_s {
-                        protein.snapped_membrane_id = Some(left_id.clone());
-                    } else {
-                        protein.snapped_membrane_id = Some(right_id.clone());
-                        protein.snapped_arc_length = Some(s - cut_s);
-                    }
+            if protein.snapped_membrane_id.as_deref() == Some(membrane_id)
+                && let Some(s) = protein.snapped_arc_length
+            {
+                if s <= cut_s {
+                    protein.snapped_membrane_id = Some(left_id.clone());
+                } else {
+                    protein.snapped_membrane_id = Some(right_id.clone());
+                    protein.snapped_arc_length = Some(s - cut_s);
                 }
             }
         }
@@ -592,14 +592,13 @@ impl SceneState {
         };
         let index = ArcLengthIndex::build(&membrane.path);
         for protein in &mut self.proteins {
-            if protein.snapped_membrane_id.as_deref() == Some(membrane_id) {
-                if let Some(s) = protein.snapped_arc_length {
-                    if let Some(sample) = index.sample_at(s) {
-                        protein.position = sample.position;
-                        protein.rotation_rad = sample.tangent.y.atan2(sample.tangent.x);
-                        protein.snapped_arc_length = Some(sample.arc_length);
-                    }
-                }
+            if protein.snapped_membrane_id.as_deref() == Some(membrane_id)
+                && let Some(s) = protein.snapped_arc_length
+                && let Some(sample) = index.sample_at(s)
+            {
+                protein.position = sample.position;
+                protein.rotation_rad = sample.tangent.y.atan2(sample.tangent.x);
+                protein.snapped_arc_length = Some(sample.arc_length);
             }
         }
     }
@@ -675,10 +674,10 @@ pub fn generate_bilayer(
                 Leaflet::Outer => &mut last_outer_head,
                 Leaflet::Inner => &mut last_inner_head,
             };
-            if let Some(previous) = *prev_head {
-                if previous.distance_to(head) < min_head_dist {
-                    continue;
-                }
+            if let Some(previous) = *prev_head
+                && previous.distance_to(head) < min_head_dist
+            {
+                continue;
             }
             *prev_head = Some(head);
 
@@ -727,11 +726,11 @@ pub fn merge_exclusion_intervals(
     intervals.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut merged: Vec<ExclusionInterval> = Vec::with_capacity(intervals.len());
     for interval in intervals {
-        if let Some(last) = merged.last_mut() {
-            if interval.start <= last.end {
-                last.end = last.end.max(interval.end);
-                continue;
-            }
+        if let Some(last) = merged.last_mut()
+            && interval.start <= last.end
+        {
+            last.end = last.end.max(interval.end);
+            continue;
         }
         merged.push(interval);
     }
@@ -816,7 +815,7 @@ fn build_lipid_tails(
     wave_amp: f64,
     index: usize,
 ) -> ([PointMm; 4], [PointMm; 4]) {
-    let phase = if index % 2 == 0 { 1.0 } else { -1.0 };
+    let phase = if index.is_multiple_of(2) { 1.0 } else { -1.0 };
     let lateral = head_radius * 0.42;
     let start_depth = head_radius * 0.82;
 
