@@ -6,9 +6,10 @@ use biofig_core::{
     AnchorPort, ArrowheadKind, AssetOrigin, BezierPath, BilayerStyle, BiofigDocument,
     BrandKitTheme, BrushKind, ConnectorEndpoint, ConnectorNode, ConnectorStyle, CubicSegment,
     EmbeddedAsset, IconNode, JournalPreset, LicensePolicy, MembraneNode, ParametricBrushNode,
-    ParametricBrushStyle, PointMm, PosterOrientation, PosterSizePreset, PtmBadge, RoutingMode,
-    SceneNode, SlideAspectRatio, build_conference_poster_document, build_pathway_template,
-    build_slide_deck_document, builtin_brand_kits, list_pathway_templates, run_preflight,
+    ParametricBrushStyle, PlotNode, PointMm, PosterOrientation, PosterSizePreset, PtmBadge,
+    RoutingMode, SceneNode, SlideAspectRatio, build_conference_poster_document,
+    build_pathway_template, build_slide_deck_document, builtin_brand_kits, list_pathway_templates,
+    run_preflight,
 };
 use biofig_io::{
     ExportFormat, ExportOptions, IconRegistry, bake_mol3d_from_content, bake_mol3d_from_file,
@@ -16,6 +17,11 @@ use biofig_io::{
 };
 use biofig_mol3d::{Mol3dRenderConfig, MolRepresentation, sample_caffeine_sdf, sample_gpcr_helix_bundle_pdb};
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
+use biofig_stats::{
+    DatasetKind, PlotKind, PlotStyle, parse_csv, parse_prism_zip_bytes, parse_pzfx,
+    parse_xlsx_bytes, sample_anova_groups_dataset, sample_dose_response_dataset,
+    sample_michaelis_menten_dataset,
+};
 use serde_json::{Value, json};
 
 pub struct McpServer {
@@ -122,6 +128,7 @@ impl McpServer {
             "place_icon" => self.tool_place_icon(&args),
             "connect_nodes" => self.tool_connect_nodes(&args),
             "add_pdb_structure" => self.tool_add_pdb_structure(&args),
+            "import_graph_data" => self.tool_import_graph_data(&args),
             "apply_brand_kit" => self.tool_apply_brand_kit(&args),
             "export_and_lint" => self.tool_export_and_lint(&args),
             _ => Err(format!("unknown MCP tool '{}'", name)),
@@ -423,6 +430,124 @@ impl McpServer {
         )))
     }
 
+    fn tool_import_graph_data(&self, args: &Value) -> Result<Value, String> {
+        let path = required_path(args, "path")?;
+        let mut doc = load_doc(&path)?;
+        let dataset_id = str_arg(args, "dataset_id")
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("dataset_{}", doc.datasets.len() + 1));
+        let plot_id = str_arg(args, "plot_id")
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("plot_{}", doc.nodes.len() + 1));
+        let title_override = str_arg(args, "title");
+
+        let mut dataset = if let Some(file_str) = str_arg(args, "source_file") {
+            let file_path = Path::new(file_str);
+            let ext = file_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let title = title_override
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    file_path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Imported Dataset")
+                        .to_string()
+                });
+            match ext.as_str() {
+                "xlsx" => {
+                    let bytes = fs::read(file_path).map_err(|e| e.to_string())?;
+                    parse_xlsx_bytes(&dataset_id, &title, &bytes).map_err(|e| e.to_string())?
+                }
+                "pzfx" => {
+                    let raw = fs::read_to_string(file_path).map_err(|e| e.to_string())?;
+                    parse_pzfx(&dataset_id, &raw).map_err(|e| e.to_string())?
+                }
+                "prism" => {
+                    let bytes = fs::read(file_path).map_err(|e| e.to_string())?;
+                    parse_prism_zip_bytes(&dataset_id, &bytes).map_err(|e| e.to_string())?
+                }
+                _ => {
+                    let raw = fs::read_to_string(file_path).map_err(|e| e.to_string())?;
+                    parse_csv(&dataset_id, &title, &raw).map_err(|e| e.to_string())?
+                }
+            }
+        } else if let Some(csv_text) = str_arg(args, "csv_content") {
+            let title = title_override.unwrap_or("Imported CSV Data");
+            parse_csv(&dataset_id, title, csv_text).map_err(|e| e.to_string())?
+        } else {
+            let mut sample_ds = match str_arg(args, "sample").unwrap_or("anova") {
+                "dose_response" => sample_dose_response_dataset(),
+                "michaelis_menten" => sample_michaelis_menten_dataset(),
+                _ => sample_anova_groups_dataset(),
+            };
+            sample_ds.id = dataset_id.clone();
+            sample_ds
+        };
+
+        if let Some(title) = title_override {
+            dataset.title = title.to_string();
+        }
+
+        let plot_kind = match str_arg(args, "plot_kind") {
+            Some("box_whisker") => PlotKind::BoxWhisker,
+            Some("dose_response_4pl") => PlotKind::DoseResponse4pl,
+            Some("michaelis_menten") => PlotKind::MichaelisMenten,
+            Some("linear_fit") => PlotKind::LinearFit,
+            Some("bar_with_points") => PlotKind::BarWithPoints,
+            _ => match dataset.kind {
+                DatasetKind::XyReplicates => {
+                    if str_arg(args, "sample") == Some("michaelis_menten") {
+                        PlotKind::MichaelisMenten
+                    } else {
+                        PlotKind::DoseResponse4pl
+                    }
+                }
+                DatasetKind::ColumnGroups => PlotKind::BarWithPoints,
+            },
+        };
+
+        let style = PlotStyle {
+            width_mm: num_arg(args, "width_mm", 78.0),
+            height_mm: num_arg(args, "height_mm", 56.0),
+            ..PlotStyle::default()
+        };
+        let x = num_arg(args, "x_mm", 92.0);
+        let y = num_arg(args, "y_mm", 56.0);
+        let plot_node = PlotNode::from_dataset(
+            plot_id.clone(),
+            &dataset,
+            plot_kind,
+            PointMm::new(x, y),
+            style,
+        );
+        let summary_line = plot_node.summary_line.clone();
+
+        doc.upsert_dataset(dataset);
+        if let Some(slot) = doc.find_node_mut(&plot_id) {
+            *slot = SceneNode::Plot(plot_node);
+        } else {
+            let board_id = doc
+                .artboards
+                .first()
+                .map(|b| b.id.clone())
+                .unwrap_or_else(|| "board_1".to_string());
+            doc.add_node(&board_id, SceneNode::Plot(plot_node));
+        }
+        save_doc_atomic(&path, &doc)?;
+
+        let payload = json!({
+            "dataset_id": dataset_id,
+            "plot_id": plot_id,
+            "plot_kind": plot_kind,
+            "summary": summary_line,
+        });
+        Ok(text_result(serde_json::to_string_pretty(&payload).unwrap()))
+    }
+
     fn tool_apply_brand_kit(&self, args: &Value) -> Result<Value, String> {
         let path = required_path(args, "path")?;
         let doc = load_doc(&path)?;
@@ -608,6 +733,28 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "import_graph_data",
+            "description": "Import CSV, XLSX, GraphPad .pzfx, Prism 10 .prism, or built-in sample datasets, run biostatistics/curve fitting, and embed a live-linked vector plot node.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["path"],
+                "properties": {
+                    "path": { "type": "string" },
+                    "dataset_id": { "type": "string" },
+                    "plot_id": { "type": "string" },
+                    "title": { "type": "string" },
+                    "source_file": { "type": "string" },
+                    "csv_content": { "type": "string" },
+                    "sample": { "type": "string", "enum": ["anova", "dose_response", "michaelis_menten"] },
+                    "plot_kind": { "type": "string", "enum": ["bar_with_points", "box_whisker", "dose_response_4pl", "michaelis_menten", "linear_fit"] },
+                    "x_mm": { "type": "number" },
+                    "y_mm": { "type": "number" },
+                    "width_mm": { "type": "number" },
+                    "height_mm": { "type": "number" }
+                }
+            }
+        },
+        {
             "name": "apply_brand_kit",
             "description": "Restyle a .biofig document to a target journal column preset and Brand Kit theme.",
             "inputSchema": {
@@ -721,7 +868,7 @@ mod tests {
         let list = server
             .handle_json_line(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#)
             .unwrap();
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 9);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 10);
 
         let fig_path = std::env::temp_dir().join("sciplate_mcp_test.biofig");
         let _ = fs::remove_file(&fig_path);
@@ -772,9 +919,33 @@ mod tests {
         });
         assert!(server.handle_json_line(&pdb_req.to_string()).unwrap()["error"].is_null());
 
-        let export_req = json!({
+        let graph_req = json!({
             "jsonrpc": "2.0",
             "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "import_graph_data",
+                "arguments": {
+                    "path": fig_path.to_string_lossy(),
+                    "dataset_id": "dr_01",
+                    "plot_id": "plot_dr",
+                    "sample": "dose_response",
+                    "plot_kind": "dose_response_4pl"
+                }
+            }
+        });
+        let graph_resp = server.handle_json_line(&graph_req.to_string()).unwrap();
+        assert!(graph_resp["error"].is_null());
+        assert!(
+            graph_resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("IC50")
+        );
+
+        let export_req = json!({
+            "jsonrpc": "2.0",
+            "id": 7,
             "method": "tools/call",
             "params": {
                 "name": "export_and_lint",

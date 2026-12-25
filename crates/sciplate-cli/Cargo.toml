@@ -13,6 +13,7 @@ biofig-core = { path = "../biofig-core" }
 biofig-io = { path = "../biofig-io" }
 biofig-mol3d = { path = "../biofig-mol3d" }
 biofig-normalize = { path = "../biofig-normalize" }
+biofig-stats = { path = "../biofig-stats" }
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
