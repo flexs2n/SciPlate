@@ -70,6 +70,7 @@ export function App() {
   const [rightTab, setRightTab] = useState<RightTab>('inspector');
   const [creditTab, setCreditTab] = useState<CreditTab>('plain');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [activeArtboardId, setActiveArtboardId] = useState<string>('board_1');
   const [showHandles, setShowHandles] = useState(true);
   const [zoom, setZoom] = useState(1.25);
   const [statusMessage, setStatusMessage] = useState('Ready — Rust-WASM kernel active');
@@ -117,7 +118,12 @@ export function App() {
   }, []);
 
   const refreshView = useCallback(
-    (overrideTool?: StudioTool, overrideSelected?: string[], overrideZoom?: number) => {
+    (
+      overrideTool?: StudioTool,
+      overrideSelected?: string[],
+      overrideZoom?: number,
+      overrideArtboardId?: string
+    ) => {
       const editor = editorRef.current;
       const canvas = canvasRef.current;
       if (!editor || !canvas) {
@@ -127,8 +133,20 @@ export function App() {
       const nextDoc = editor.get_document() as BiofigDocument;
       const frame = editor.build_canvas_frame() as CanvasFrame;
       const report = editor.run_preflight() as PreflightReport;
+      const resolvedBoardId =
+        overrideArtboardId ??
+        (nextDoc.artboards.some((b) => b.id === activeArtboardId)
+          ? activeArtboardId
+          : (nextDoc.artboards[0]?.id ?? 'board_1'));
+      const posterSections = editor.poster_section_rects(resolvedBoardId) as Record<
+        string,
+        { x: number; y: number; width: number; height: number }
+      >;
       const t1 = performance.now();
 
+      if (resolvedBoardId !== activeArtboardId) {
+        setActiveArtboardId(resolvedBoardId);
+      }
       setWasmMs(t1 - t0);
       setDoc(nextDoc);
       setPreflight(report);
@@ -156,12 +174,17 @@ export function App() {
           currentEditor.get_document() as BiofigDocument,
           currentEditor.build_canvas_frame() as CanvasFrame,
           {
+            artboardId: resolvedBoardId,
             zoom: overrideZoom ?? zoom,
             selectedIds: new Set(overrideSelected ?? selectedIds),
             showHandles,
             tool: overrideTool ?? tool,
             hoverMm: hoverMmRef.current,
             iconImages: iconImagesRef.current,
+            posterSections: currentEditor.poster_section_rects(resolvedBoardId) as Record<
+              string,
+              { x: number; y: number; width: number; height: number }
+            >,
           }
         );
         ctx2.restore();
@@ -182,16 +205,18 @@ export function App() {
       ctx.save();
       ctx.scale(dpr, dpr);
       renderStudioDocument(ctx, rect.width, rect.height, nextDoc, frame, {
+        artboardId: resolvedBoardId,
         zoom: overrideZoom ?? zoom,
         selectedIds: new Set(overrideSelected ?? selectedIds),
         showHandles,
         tool: overrideTool ?? tool,
         hoverMm: hoverMmRef.current,
         iconImages: iconImagesRef.current,
+        posterSections,
       });
       ctx.restore();
     },
-    [selectedIds, showHandles, syncIconImages, tool, zoom]
+    [activeArtboardId, selectedIds, showHandles, syncIconImages, tool, zoom]
   );
 
   useEffect(() => {
@@ -435,7 +460,7 @@ export function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, zoom);
+    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
 
     if (tool.startsWith('add_')) {
       insertPresetNode(tool, pt);
@@ -509,7 +534,7 @@ export function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, zoom);
+    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
     hoverMmRef.current = pt;
 
     const drag = dragRef.current;
@@ -721,7 +746,7 @@ export function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, zoom);
+    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
     const frame = editor.build_canvas_frame() as CanvasFrame;
     const hitId = hitTestNode(doc, frame, pt);
     const node = doc.nodes.find((n) => n.id === hitId);
@@ -736,10 +761,51 @@ export function App() {
     if (!editor) {
       return;
     }
-    const svg = editor.export_svg();
-    downloadFile('sciplate-figure.svg', svg, 'image/svg+xml');
-    setStatusMessage('Exported editable vector SVG');
+    const svg = editor.export_artboard_svg(activeArtboardId);
+    downloadFile(`${activeArtboardId}.svg`, svg, 'image/svg+xml');
+    setStatusMessage(`Exported editable vector SVG (${activeArtboardId})`);
   };
+
+  const handleExportPptx = async () => {
+    if (!doc) {
+      return;
+    }
+    if (!isTauriRuntime()) {
+      setStatusMessage('Run inside Tauri desktop or CLI (`sciplate export --format pptx`) for native OOXML .pptx');
+      return;
+    }
+    try {
+      const files = await exportNativeFigure(
+        doc,
+        ['pptx'],
+        './build',
+        'sciplate_deck',
+        300,
+        false
+      );
+      setStatusMessage(`Exported native OOXML PowerPoint: ${files[0] ?? 'sciplate_deck.pptx'}`);
+    } catch (err) {
+      setStatusMessage(`PPTX export failed: ${String(err)}`);
+    }
+  };
+
+  const switchMode = (mode: 'illustration' | 'poster' | 'slides') => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    editor.switch_document_mode(mode);
+    const nextDoc = editor.get_document() as BiofigDocument;
+    const firstId = nextDoc.artboards[0]?.id ?? 'board_1';
+    setActiveArtboardId(firstId);
+    setSelectedIds([]);
+    const nextZoom = mode === 'slides' ? 0.85 : mode === 'poster' ? 0.3 : 1.25;
+    setZoom(nextZoom);
+    setStatusMessage(`Switched mode to ${mode}`);
+    refreshView(tool, [], nextZoom, firstId);
+  };
+
+  const activeBoard = doc?.artboards.find((b) => b.id === activeArtboardId) ?? doc?.artboards[0] ?? null;
 
   const handleSaveBiofig = () => {
     const editor = editorRef.current;
@@ -822,10 +888,48 @@ export function App() {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
       <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
-            SciPlate v1.0
+            SciPlate v1.5
           </span>
+          <div className="flex overflow-hidden rounded border border-slate-700 bg-slate-800">
+            {(['illustration', 'poster', 'slides'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => switchMode(m)}
+                className={`px-2 py-1 text-[11px] font-semibold capitalize ${
+                  doc?.document_mode === m
+                    ? 'bg-sky-500/30 text-sky-200'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          {activeBoard?.poster_layout && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextOrientation =
+                  activeBoard.poster_layout?.orientation === 'landscape'
+                    ? 'portrait'
+                    : 'landscape';
+                execute(
+                  {
+                    command: 'reflow_poster',
+                    artboard_id: activeBoard.id,
+                    orientation: nextOrientation,
+                  },
+                  `Auto-reflowed poster to ${nextOrientation}`
+                );
+              }}
+              className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-1 font-medium text-amber-200 hover:bg-amber-500/30"
+            >
+              Reflow {activeBoard.poster_layout.orientation === 'landscape' ? '→ Portrait (2-col)' : '→ Landscape (3-col)'}
+            </button>
+          )}
           <button
             type="button"
             disabled={!canUndo}
@@ -948,6 +1052,13 @@ export function App() {
             className="rounded border border-sky-500/40 bg-sky-500/20 px-2.5 py-1 font-medium text-sky-200 hover:bg-sky-500/30"
           >
             Export SVG
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPptx}
+            className="rounded border border-orange-500/40 bg-orange-500/20 px-2.5 py-1 font-medium text-orange-200 hover:bg-orange-500/30"
+          >
+            Export .pptx
           </button>
           <button
             type="button"
@@ -1162,19 +1273,96 @@ export function App() {
           </div>
         </aside>
 
-        <main className="relative flex-1 overflow-hidden bg-slate-950">
-          <canvas
-            ref={canvasRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onDoubleClick={handleCanvasDoubleClick}
-            className="h-full w-full touch-none"
-          />
-          {!ready && (
-            <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 text-sm">
-              Initializing SciPlate WASM kernel...
+        <main className="relative flex flex-1 flex-col overflow-hidden bg-slate-950">
+          <div className="relative flex-1 overflow-hidden">
+            <canvas
+              ref={canvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onDoubleClick={handleCanvasDoubleClick}
+              className="h-full w-full touch-none"
+            />
+            {!ready && (
+              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 text-sm">
+                Initializing SciPlate WASM kernel...
+              </div>
+            )}
+          </div>
+
+          {doc && doc.document_mode === 'slides' && (
+            <div className="flex flex-col gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                {doc.artboards.map((board, idx) => (
+                  <button
+                    key={board.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveArtboardId(board.id);
+                      setSelectedIds([]);
+                      refreshView(tool, [], zoom, board.id);
+                    }}
+                    className={`shrink-0 rounded border px-3 py-1.5 font-medium ${
+                      board.id === activeArtboardId
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {idx + 1}. {board.name}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    execute(
+                      {
+                        command: 'add_artboard',
+                        name: `Slide ${doc.artboards.length + 1}`,
+                        width_mm: activeBoard?.width_mm ?? 338.667,
+                        height_mm: activeBoard?.height_mm ?? 190.5,
+                      },
+                      'Added new slide'
+                    )
+                  }
+                  className="shrink-0 rounded border border-teal-500/40 bg-teal-500/15 px-2.5 py-1.5 font-semibold text-teal-200 hover:bg-teal-500/25"
+                >
+                  + Add Slide
+                </button>
+                {doc.artboards.length > 1 && activeBoard && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      execute(
+                        { command: 'remove_artboard', artboard_id: activeBoard.id },
+                        `Removed ${activeBoard.name}`
+                      )
+                    }
+                    className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-rose-200 hover:bg-rose-500/25"
+                  >
+                    Delete Slide
+                  </button>
+                )}
+              </div>
+
+              {activeBoard && (
+                <div className="flex items-center gap-2">
+                  <span className="shrink-0 font-semibold text-slate-400">Speaker Notes:</span>
+                  <input
+                    type="text"
+                    value={activeBoard.speaker_notes ?? ''}
+                    onChange={(e) =>
+                      execute({
+                        command: 'update_speaker_notes',
+                        artboard_id: activeBoard.id,
+                        notes: e.target.value,
+                      })
+                    }
+                    placeholder="Add presenter speaker notes exported into PPTX notesSlides..."
+                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-200"
+                  />
+                </div>
+              )}
             </div>
           )}
         </main>
@@ -1465,8 +1653,8 @@ export function App() {
       <footer className="flex items-center justify-between border-t border-slate-800 bg-slate-900 px-3 py-1 text-[11px] text-slate-400">
         <span>{statusMessage}</span>
         <span>
-          {doc?.artboards[0]
-            ? `${doc.artboards[0].width_mm.toFixed(1)} × ${doc.artboards[0].height_mm.toFixed(1)} mm`
+          {activeBoard
+            ? `${activeBoard.name} · ${activeBoard.width_mm.toFixed(1)} × ${activeBoard.height_mm.toFixed(1)} mm`
             : ''}
         </span>
       </footer>

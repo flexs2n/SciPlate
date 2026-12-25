@@ -20,12 +20,14 @@ import {
 } from './types';
 
 export interface StudioRenderOptions {
+  artboardId: string;
   zoom: number;
   selectedIds: Set<string>;
   showHandles: boolean;
   tool: StudioTool;
   hoverMm: PointMm | null;
   iconImages: Map<string, HTMLImageElement>;
+  posterSections?: Record<string, { x: number; y: number; width: number; height: number }>;
 }
 
 export function renderStudioDocument(
@@ -36,7 +38,11 @@ export function renderStudioDocument(
   frame: CanvasFrame,
   options: StudioRenderOptions
 ): void {
-  const board = doc.artboards[0];
+  const boardIndex = Math.max(
+    0,
+    doc.artboards.findIndex((b) => b.id === options.artboardId)
+  );
+  const board = doc.artboards[boardIndex] ?? doc.artboards[0];
   if (!board) {
     return;
   }
@@ -45,7 +51,12 @@ export function renderStudioDocument(
   ctx.fillStyle = '#0F172A';
   ctx.fillRect(0, 0, widthPx, heightPx);
 
-  const scale = PX_PER_MM * options.zoom;
+  const fitScale = Math.min(
+    (widthPx - 48) / Math.max(1, board.width_mm * PX_PER_MM),
+    (heightPx - 48) / Math.max(1, board.height_mm * PX_PER_MM)
+  );
+  const effectiveZoom = board.width_mm > 400 ? Math.min(options.zoom, fitScale) : options.zoom;
+  const scale = PX_PER_MM * effectiveZoom;
   const boardW = board.width_mm * scale;
   const boardH = board.height_mm * scale;
   const offsetX = Math.max(24, (widthPx - boardW) * 0.5);
@@ -63,11 +74,57 @@ export function renderStudioDocument(
   ctx.rect(0, 0, boardW, boardH);
   ctx.clip();
 
-  drawArtboardGrid(ctx, board.width_mm, board.height_mm, scale);
+  if (board.width_mm <= 400) {
+    drawArtboardGrid(ctx, board.width_mm, board.height_mm, scale);
+  }
 
   ctx.scale(scale, scale);
 
-  for (const node of doc.nodes) {
+  if (board.poster_layout && options.posterSections) {
+    const layout = board.poster_layout;
+    ctx.fillStyle = '#1D3557';
+    ctx.beginPath();
+    ctx.roundRect(
+      layout.margin_mm,
+      layout.margin_mm,
+      board.width_mm - layout.margin_mm * 2,
+      layout.header_height_mm,
+      12
+    );
+    ctx.fill();
+
+    for (const sec of layout.sections) {
+      const rect = options.posterSections[sec.id];
+      if (!rect) {
+        continue;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = sec.accent_color;
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, rect.width, 28, 8);
+      ctx.fill();
+
+      ctx.font = '700 13px "Liberation Sans", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(sec.title, rect.x + 14, rect.y + 19);
+    }
+  }
+
+  const visibleIds = new Set(board.node_ids);
+  const nodesToDraw =
+    visibleIds.size > 0
+      ? doc.nodes.filter((n) => visibleIds.has(n.id))
+      : doc.nodes;
+
+  for (const node of nodesToDraw) {
     switch (node.node_type) {
       case 'membrane':
         drawMembrane(ctx, node, frame);
@@ -120,8 +177,29 @@ export function renderStudioDocument(
     }
   }
 
+  if (doc.slide_master && doc.document_mode === 'slides') {
+    const m = doc.slide_master;
+    ctx.font = '500 3.2px "Liberation Sans", sans-serif';
+    ctx.fillStyle = '#64748B';
+    ctx.textAlign = 'left';
+    if (m.header_text) {
+      ctx.fillText(m.header_text, 10, 8);
+    }
+    if (m.footer_text) {
+      ctx.fillText(m.footer_text, 10, board.height_mm - 5);
+    }
+    if (m.show_slide_numbers) {
+      ctx.textAlign = 'right';
+      ctx.fillText(
+        `${boardIndex + 1} / ${doc.artboards.length}`,
+        board.width_mm - 10,
+        board.height_mm - 5
+      );
+    }
+  }
+
   if (options.showHandles) {
-    for (const node of doc.nodes) {
+    for (const node of nodesToDraw) {
       if (node.node_type === 'membrane') {
         drawMembraneHandles(ctx, node);
       }
@@ -143,10 +221,16 @@ export function clientToArtboardMm(
   clientY: number,
   canvasRect: DOMRect,
   doc: BiofigDocument,
+  artboardId: string,
   zoom: number
 ): PointMm {
-  const board = doc.artboards[0];
-  const scale = PX_PER_MM * zoom;
+  const board = doc.artboards.find((b) => b.id === artboardId) ?? doc.artboards[0];
+  const fitScale = Math.min(
+    (canvasRect.width - 48) / Math.max(1, (board?.width_mm ?? 180) * PX_PER_MM),
+    (canvasRect.height - 48) / Math.max(1, (board?.height_mm ?? 120) * PX_PER_MM)
+  );
+  const effectiveZoom = (board?.width_mm ?? 180) > 400 ? Math.min(zoom, fitScale) : zoom;
+  const scale = PX_PER_MM * effectiveZoom;
   const boardW = (board?.width_mm ?? 180) * scale;
   const boardH = (board?.height_mm ?? 120) * scale;
   const offsetX = Math.max(24, (canvasRect.width - boardW) * 0.5);

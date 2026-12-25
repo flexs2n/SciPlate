@@ -301,6 +301,34 @@ export interface EmbeddedAsset {
   svg_inline: string;
 }
 
+export interface PosterSection {
+  id: string;
+  title: string;
+  order: number;
+  weight: number;
+  accent_color: string;
+  node_ids: string[];
+}
+
+export interface PosterGridLayout {
+  preset: 'a0' | 'us48x36_in';
+  orientation: 'landscape' | 'portrait';
+  columns: number;
+  margin_mm: number;
+  gutter_mm: number;
+  header_height_mm: number;
+  min_body_font_pt: number;
+  sections: PosterSection[];
+}
+
+export interface SlideMasterConfig {
+  aspect_ratio: 'widescreen16x9' | 'standard4x3';
+  header_text: string;
+  footer_text: string;
+  show_slide_numbers: boolean;
+  accent_color: string;
+}
+
 export interface Artboard {
   id: string;
   name: string;
@@ -308,6 +336,8 @@ export interface Artboard {
   height_mm: number;
   background_color: string;
   node_ids: string[];
+  speaker_notes?: string | null;
+  poster_layout?: PosterGridLayout | null;
 }
 
 export interface BiofigDocument {
@@ -321,6 +351,7 @@ export interface BiofigDocument {
     palette_slug: string;
   };
   artboards: Artboard[];
+  slide_master?: SlideMasterConfig | null;
   assets: Record<string, EmbeddedAsset>;
   nodes: SceneNode[];
 }
