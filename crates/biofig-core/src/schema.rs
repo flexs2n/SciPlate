@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use biofig_stats::DatasetTable;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 
@@ -8,6 +9,7 @@ use crate::bilayer::{BilayerStyle, ExplodedLipid, MembraneNode, TransmembranePro
 use crate::brushes::ParametricBrushNode;
 use crate::connector::ConnectorNode;
 use crate::mol3d::Mol3dNode;
+use crate::plot::PlotNode;
 use crate::poster::PosterGridLayout;
 use crate::slides::SlideMasterConfig;
 use crate::subicon::{EraserStroke, IconNode};
@@ -158,6 +160,7 @@ pub enum SceneNode {
     Protein(TransmembraneProtein),
     Icon(IconNode),
     Mol3d(Mol3dNode),
+    Plot(PlotNode),
     Connector(ConnectorNode),
     Antibody(AntibodyNode),
     RichText(RichTextNode),
@@ -175,6 +178,7 @@ impl SceneNode {
             Self::Protein(n) => &n.id,
             Self::Icon(n) => &n.id,
             Self::Mol3d(n) => &n.id,
+            Self::Plot(n) => &n.id,
             Self::Connector(n) => &n.id,
             Self::Antibody(n) => &n.id,
             Self::RichText(n) => &n.id,
@@ -200,6 +204,7 @@ impl SceneNode {
                 icon.height_mm,
             )),
             Self::Mol3d(mol) => Some(mol.bounding_box()),
+            Self::Plot(plot) => Some(plot.bounding_box()),
             Self::Antibody(ab) => Some(ab.bounding_box()),
             Self::RichText(txt) => Some(txt.bounding_box()),
             Self::Table(tbl) => Some(tbl.bounding_box()),
@@ -224,6 +229,10 @@ impl SceneNode {
             Self::Mol3d(mol) => {
                 mol.position.x += dx;
                 mol.position.y += dy;
+            }
+            Self::Plot(plot) => {
+                plot.position.x += dx;
+                plot.position.y += dy;
             }
             Self::Antibody(ab) => {
                 ab.position.x += dx;
@@ -281,6 +290,8 @@ pub struct BiofigDocument {
     #[serde(default)]
     pub slide_master: Option<SlideMasterConfig>,
     pub assets: BTreeMap<String, EmbeddedAsset>,
+    #[serde(default)]
+    pub datasets: BTreeMap<String, DatasetTable>,
     pub nodes: Vec<SceneNode>,
 }
 
@@ -309,6 +320,7 @@ impl BiofigDocument {
             }],
             slide_master: None,
             assets: BTreeMap::new(),
+            datasets: BTreeMap::new(),
             nodes: Vec::new(),
         }
     }
@@ -344,6 +356,20 @@ impl BiofigDocument {
 
     pub fn register_asset(&mut self, asset: EmbeddedAsset) {
         self.assets.insert(asset.id.clone(), asset);
+    }
+
+    pub fn upsert_dataset(&mut self, dataset: DatasetTable) {
+        let dataset_id = dataset.id.clone();
+        self.datasets.insert(dataset_id.clone(), dataset);
+        if let Some(ds) = self.datasets.get(&dataset_id) {
+            for node in &mut self.nodes {
+                if let SceneNode::Plot(plot) = node
+                    && plot.dataset_ref == dataset_id
+                {
+                    plot.rebuild_from_dataset(ds);
+                }
+            }
+        }
     }
 
     pub fn to_canonical_json(&self) -> Result<String, serde_json::Error> {

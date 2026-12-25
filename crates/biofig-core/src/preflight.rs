@@ -309,6 +309,7 @@ fn check_typography_floor(doc: &BiofigDocument, diagnostics: &mut Vec<PreflightD
             SceneNode::RichText(t) => (&t.id, t.font_size_pt),
             SceneNode::CurvedText(t) => (&t.id, t.font_size_pt),
             SceneNode::Table(t) => (&t.id, t.font_size_pt),
+            SceneNode::Plot(p) => (&p.id, p.style.font_size_pt),
             _ => continue,
         };
         if font_pt < min_pt {

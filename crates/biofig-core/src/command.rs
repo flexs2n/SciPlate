@@ -1,3 +1,4 @@
+use biofig_stats::DatasetTable;
 use serde::{Deserialize, Serialize};
 
 use crate::antibody::AntibodyNode;
@@ -5,6 +6,7 @@ use crate::bilayer::{BilayerStyle, ExplodedLipid, Leaflet, MembraneNode, Protein
 use crate::brushes::{BrushKind, ParametricBrushNode, ParametricBrushStyle};
 use crate::connector::{ArrowheadKind, AnchorPort, ConnectorEndpoint, ConnectorNode, ConnectorStyle, PtmBadge, RoutingMode};
 use crate::curve::{ArcLengthIndex, BezierPath, CubicSegment};
+use crate::plot::PlotNode;
 use crate::poster::{PosterOrientation, reflow_poster_artboard};
 use crate::schema::{Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, DocumentMeta, ExplodedBrushNode, SceneNode, ShapeNode};
 use crate::subicon::{EraserStroke, SubIconOverride};
@@ -86,6 +88,13 @@ pub enum EditorCommand {
     ReflowPoster {
         artboard_id: String,
         orientation: PosterOrientation,
+    },
+    UpsertDataset {
+        dataset: DatasetTable,
+    },
+    UpsertPlot {
+        artboard_id: String,
+        plot: PlotNode,
     },
 }
 
@@ -349,6 +358,18 @@ impl EditorSession {
                 artboard_id,
                 orientation,
             } => reflow_poster_artboard(&mut self.document, &artboard_id, orientation),
+            EditorCommand::UpsertDataset { dataset } => {
+                self.document.upsert_dataset(dataset);
+                true
+            }
+            EditorCommand::UpsertPlot { artboard_id, plot } => {
+                if let Some(slot) = self.document.find_node_mut(&plot.id) {
+                    *slot = SceneNode::Plot(plot);
+                } else {
+                    self.document.add_node(&artboard_id, SceneNode::Plot(plot));
+                }
+                true
+            }
         }
     }
 

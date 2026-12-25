@@ -3,10 +3,10 @@ use std::fmt::Write;
 use crate::{
     AntibodyNode, ArrowheadKind, BasicShapeKind, BiofigDocument, BrushGeometry, ConnectorNode,
     CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, Mol3dNode,
-    ParametricBrushNode, PointMm, ProteinKind, RectMm, RichTextNode, SceneNode, ScriptPosition,
-    ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm, apply_subicon_overrides,
-    build_even_odd_clip_path_d, generate_bilayer, generate_brush_geometry, poster_header_rect,
-    route_connector,
+    ParametricBrushNode, PlotNode, PointMm, ProteinKind, RectMm, RichTextNode, SceneNode,
+    ScriptPosition, ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm,
+    apply_subicon_overrides, build_even_odd_clip_path_d, generate_bilayer,
+    generate_brush_geometry, poster_header_rect, route_connector,
 };
 
 pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -> String {
@@ -95,6 +95,7 @@ pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -
             SceneNode::Shape(s) => emit_shape(&mut defs, &mut body, s),
             SceneNode::Icon(icon) => emit_icon(&mut defs, &mut body, icon, doc),
             SceneNode::Mol3d(mol) => emit_mol3d(&mut body, mol),
+            SceneNode::Plot(plot) => emit_plot(&mut body, plot),
             SceneNode::Protein(p) => emit_protein(&mut body, p),
             SceneNode::Antibody(ab) => emit_antibody(&mut body, ab),
             SceneNode::Connector(conn) => emit_connector(&mut body, conn, doc),
@@ -433,6 +434,26 @@ fn emit_mol3d(out: &mut String, mol: &Mol3dNode) {
         fmt(mol.position.x),
         fmt(mol.position.y + mol.height_mm * 0.5 + 2.8),
         escape_xml(&mol.label)
+    );
+}
+
+fn emit_plot(out: &mut String, plot: &PlotNode) {
+    if plot.cached_svg.is_empty() {
+        return;
+    }
+    let inner = strip_outer_svg_tags(&plot.cached_svg);
+    let viewbox = extract_viewbox(&plot.cached_svg)
+        .unwrap_or_else(|| format!("0 0 {} {}", fmt(plot.style.width_mm), fmt(plot.style.height_mm)));
+    let _ = write!(
+        out,
+        "<g id=\"{}\"><svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"{}\">{}</svg></g>",
+        escape_xml(&plot.id),
+        fmt(plot.position.x),
+        fmt(plot.position.y),
+        fmt(plot.style.width_mm),
+        fmt(plot.style.height_mm),
+        escape_xml(&viewbox),
+        inner
     );
 }
 

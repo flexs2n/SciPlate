@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 biofig-mol3d = { path = "../biofig-mol3d" }
+biofig-stats = { path = "../biofig-stats" }
 kurbo.workspace = true
 serde.workspace = true
 serde_json.workspace = true

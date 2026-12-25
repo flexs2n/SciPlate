@@ -5,6 +5,7 @@ pub mod command;
 pub mod connector;
 pub mod curve;
 pub mod mol3d;
+pub mod plot;
 pub mod poster;
 pub mod preflight;
 pub mod schema;
@@ -32,6 +33,7 @@ pub use connector::{
 };
 pub use curve::{ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample};
 pub use mol3d::{Mol3dNode, Mol3dSource};
+pub use plot::PlotNode;
 pub use poster::{
     POSTER_MIN_BODY_FONT_PT, PosterGridLayout, PosterOrientation, PosterSection, PosterSizePreset,
     poster_header_rect, reflow_poster_artboard,
@@ -413,5 +415,42 @@ mod tests {
             let svg = render_document_to_svg(&deck, Some(&board.id));
             assert!(svg.starts_with("<svg "));
         }
+    }
+
+    #[test]
+    fn links_embedded_dataset_to_plot_node_and_rebuilds_on_edit() {
+        let mut session = EditorSession::new(BiofigDocument::new(
+            "Biostatistics Figure",
+            JournalPreset::NatureDoubleCol,
+        ));
+        let mut dataset = biofig_stats::sample_anova_groups_dataset();
+        let plot = PlotNode::from_dataset(
+            "plot_anova",
+            &dataset,
+            biofig_stats::PlotKind::BarWithPoints,
+            PointMm::new(12.0, 12.0),
+            biofig_stats::PlotStyle::default(),
+        );
+        let original_summary = plot.summary_line.clone();
+
+        session.execute(EditorCommand::UpsertDataset {
+            dataset: dataset.clone(),
+        });
+        session.execute(EditorCommand::UpsertPlot {
+            artboard_id: "board_1".to_string(),
+            plot,
+        });
+
+        dataset.groups[2].rows[0][0] = Some(140.0);
+        session.execute(EditorCommand::UpsertDataset { dataset });
+
+        let updated = match session.document.find_node("plot_anova").unwrap() {
+            SceneNode::Plot(p) => p,
+            _ => panic!("expected plot node"),
+        };
+        assert_ne!(updated.summary_line, original_summary);
+        let svg = render_document_to_svg(&session.document, None);
+        assert!(svg.contains("id=\"plot_anova\""));
+        assert!(run_preflight(&session.document).passed);
     }
 }

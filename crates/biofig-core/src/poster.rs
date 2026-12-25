@@ -223,6 +223,12 @@ fn remap_node_between_rects(
             mol.width_mm *= scale;
             mol.height_mm *= scale;
         }
+        SceneNode::Plot(plot) => {
+            plot.position = map_point(plot.position);
+            plot.style.width_mm *= scale;
+            plot.style.height_mm *= scale;
+            plot.style.font_size_pt = (plot.style.font_size_pt * scale).max(7.0);
+        }
         SceneNode::Protein(p) => {
             p.position = map_point(p.position);
             p.width_mm *= scale;
