@@ -5,8 +5,10 @@ pub mod command;
 pub mod connector;
 pub mod curve;
 pub mod mol3d;
+pub mod poster;
 pub mod preflight;
 pub mod schema;
+pub mod slides;
 pub mod subicon;
 pub mod svg_export;
 pub mod templates;
@@ -30,6 +32,10 @@ pub use connector::{
 };
 pub use curve::{ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample};
 pub use mol3d::{Mol3dNode, Mol3dSource};
+pub use poster::{
+    POSTER_MIN_BODY_FONT_PT, PosterGridLayout, PosterOrientation, PosterSection, PosterSizePreset,
+    poster_header_rect, reflow_poster_artboard,
+};
 pub use preflight::{
     AttributionEntry, AttributionLedger, DiagnosticCategory, DiagnosticSeverity,
     PreflightDiagnostic, PreflightReport, generate_attribution_ledger, run_preflight,
@@ -38,6 +44,10 @@ pub use schema::{
     Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
     DocumentMode, EmbeddedAsset, ExplodedBrushNode, LicensePolicy, SCHEMA_VERSION, SceneNode,
     ShapeNode,
+};
+pub use slides::{
+    SlideAspectRatio, SlideMasterConfig, build_conference_poster_document,
+    build_slide_deck_document,
 };
 pub use subicon::{
     EraserStroke, IconNode, SubIconOverride, apply_subicon_overrides, build_even_odd_clip_path_d,
@@ -366,5 +376,42 @@ mod tests {
             assert!(run_preflight(&doc).passed);
         }
         assert!(builtin_brand_kits().len() >= 4);
+    }
+
+    #[test]
+    fn reflows_conference_poster_landscape_to_portrait_preserving_font_floor() {
+        let mut poster =
+            build_conference_poster_document(PosterSizePreset::A0, PosterOrientation::Landscape);
+        assert_eq!(poster.artboards[0].width_mm, 1189.0);
+        assert_eq!(poster.artboards[0].height_mm, 841.0);
+        assert_eq!(poster.artboards[0].poster_layout.as_ref().unwrap().columns, 3);
+
+        assert!(reflow_poster_artboard(
+            &mut poster,
+            "poster_1",
+            PosterOrientation::Portrait
+        ));
+        assert_eq!(poster.artboards[0].width_mm, 841.0);
+        assert_eq!(poster.artboards[0].height_mm, 1189.0);
+        assert_eq!(poster.artboards[0].poster_layout.as_ref().unwrap().columns, 2);
+
+        for node in &poster.nodes {
+            if let SceneNode::RichText(txt) = node {
+                assert!(txt.font_size_pt >= POSTER_MIN_BODY_FONT_PT);
+            }
+        }
+    }
+
+    #[test]
+    fn builds_multi_slide_deck_with_speaker_notes_and_master_config() {
+        let deck = build_slide_deck_document(SlideAspectRatio::Widescreen16x9);
+        assert_eq!(deck.document_mode, DocumentMode::Slides);
+        assert_eq!(deck.artboards.len(), 3);
+        assert!(deck.slide_master.is_some());
+        for board in &deck.artboards {
+            assert!(board.speaker_notes.as_deref().unwrap_or("").len() > 10);
+            let svg = render_document_to_svg(&deck, Some(&board.id));
+            assert!(svg.starts_with("<svg "));
+        }
     }
 }

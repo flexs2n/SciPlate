@@ -8,6 +8,8 @@ use crate::bilayer::{BilayerStyle, ExplodedLipid, MembraneNode, TransmembranePro
 use crate::brushes::ParametricBrushNode;
 use crate::connector::ConnectorNode;
 use crate::mol3d::Mol3dNode;
+use crate::poster::PosterGridLayout;
+use crate::slides::SlideMasterConfig;
 use crate::subicon::{EraserStroke, IconNode};
 use crate::text_table::{CurvedTextNode, RichTextNode, TableNode};
 use crate::units::{JournalPreset, PointMm, RectMm};
@@ -88,6 +90,10 @@ pub struct Artboard {
     pub height_mm: f64,
     pub background_color: String,
     pub node_ids: Vec<String>,
+    #[serde(default)]
+    pub speaker_notes: Option<String>,
+    #[serde(default)]
+    pub poster_layout: Option<PosterGridLayout>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,6 +278,8 @@ pub struct BiofigDocument {
     pub document_mode: DocumentMode,
     pub meta: DocumentMeta,
     pub artboards: Vec<Artboard>,
+    #[serde(default)]
+    pub slide_master: Option<SlideMasterConfig>,
     pub assets: BTreeMap<String, EmbeddedAsset>,
     pub nodes: Vec<SceneNode>,
 }
@@ -296,7 +304,10 @@ impl BiofigDocument {
                 height_mm: spec.default_height_mm,
                 background_color: "#FFFFFF".to_string(),
                 node_ids: Vec::new(),
+                speaker_notes: None,
+                poster_layout: None,
             }],
+            slide_master: None,
             assets: BTreeMap::new(),
             nodes: Vec::new(),
         }

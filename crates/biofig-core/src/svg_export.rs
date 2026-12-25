@@ -5,7 +5,8 @@ use crate::{
     CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, Mol3dNode,
     ParametricBrushNode, PointMm, ProteinKind, RectMm, RichTextNode, SceneNode, ScriptPosition,
     ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm, apply_subicon_overrides,
-    build_even_odd_clip_path_d, generate_bilayer, generate_brush_geometry, route_connector,
+    build_even_odd_clip_path_d, generate_bilayer, generate_brush_geometry, poster_header_rect,
+    route_connector,
 };
 
 pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -> String {
@@ -41,6 +42,41 @@ pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -
         fmt(height_mm),
         escape_xml(bg)
     );
+
+    if let Some(b) = board
+        && let Some(layout) = &b.poster_layout
+    {
+        if let Some(hdr) = poster_header_rect(b) {
+            let _ = write!(
+                body,
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"12\" fill=\"#1D3557\"/>",
+                fmt(hdr.x),
+                fmt(hdr.y),
+                fmt(hdr.width),
+                fmt(hdr.height)
+            );
+        }
+        let section_rects = layout.compute_section_rects(b.width_mm, b.height_mm);
+        for sec in &layout.sections {
+            if let Some(rect) = section_rects.get(&sec.id) {
+                let _ = write!(
+                    body,
+                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"10\" fill=\"#FFFFFF\" stroke=\"#CBD5E1\" stroke-width=\"1.2\"/><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"28\" rx=\"8\" fill=\"{}\"/><text x=\"{}\" y=\"{}\" font-family=\"Liberation Sans, sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#FFFFFF\">{}</text>",
+                    fmt(rect.x),
+                    fmt(rect.y),
+                    fmt(rect.width),
+                    fmt(rect.height),
+                    fmt(rect.x),
+                    fmt(rect.y),
+                    fmt(rect.width),
+                    escape_xml(&sec.accent_color),
+                    fmt(rect.x + 14.0),
+                    fmt(rect.y + 19.0),
+                    escape_xml(&sec.title)
+                );
+            }
+        }
+    }
 
     let nodes_to_render: Vec<&SceneNode> = if ordered_ids.is_empty() {
         doc.nodes.iter().collect()

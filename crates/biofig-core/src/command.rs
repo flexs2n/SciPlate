@@ -5,7 +5,8 @@ use crate::bilayer::{BilayerStyle, ExplodedLipid, Leaflet, MembraneNode, Protein
 use crate::brushes::{BrushKind, ParametricBrushNode, ParametricBrushStyle};
 use crate::connector::{ArrowheadKind, AnchorPort, ConnectorEndpoint, ConnectorNode, ConnectorStyle, PtmBadge, RoutingMode};
 use crate::curve::{ArcLengthIndex, BezierPath, CubicSegment};
-use crate::schema::{AssetOrigin, BasicShapeKind, BiofigDocument, DocumentMeta, ExplodedBrushNode, SceneNode, ShapeNode};
+use crate::poster::{PosterOrientation, reflow_poster_artboard};
+use crate::schema::{Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, DocumentMeta, ExplodedBrushNode, SceneNode, ShapeNode};
 use crate::subicon::{EraserStroke, SubIconOverride};
 use crate::text_table::{CurvedTextNode, RichTextNode, TableCell, TableNode, TextAlign, TextSpan};
 use crate::units::{JournalPreset, PointMm, RectMm};
@@ -69,6 +70,22 @@ pub enum EditorCommand {
         spdx: Option<String>,
         author: String,
         origin: AssetOrigin,
+    },
+    AddArtboard {
+        name: String,
+        width_mm: f64,
+        height_mm: f64,
+    },
+    RemoveArtboard {
+        artboard_id: String,
+    },
+    UpdateSpeakerNotes {
+        artboard_id: String,
+        notes: String,
+    },
+    ReflowPoster {
+        artboard_id: String,
+        orientation: PosterOrientation,
     },
 }
 
@@ -279,6 +296,59 @@ impl EditorSession {
                     false
                 }
             }
+            EditorCommand::AddArtboard {
+                name,
+                width_mm,
+                height_mm,
+            } => {
+                let id = self.next_id("slide");
+                self.document.artboards.push(Artboard {
+                    id,
+                    name,
+                    width_mm,
+                    height_mm,
+                    background_color: "#FFFFFF".to_string(),
+                    node_ids: Vec::new(),
+                    speaker_notes: Some(String::new()),
+                    poster_layout: None,
+                });
+                true
+            }
+            EditorCommand::RemoveArtboard { artboard_id } => {
+                if self.document.artboards.len() <= 1 {
+                    return false;
+                }
+                let Some(idx) = self
+                    .document
+                    .artboards
+                    .iter()
+                    .position(|b| b.id == artboard_id)
+                else {
+                    return false;
+                };
+                let removed = self.document.artboards.remove(idx);
+                for node_id in removed.node_ids {
+                    self.document.nodes.retain(|n| n.id() != node_id);
+                }
+                true
+            }
+            EditorCommand::UpdateSpeakerNotes { artboard_id, notes } => {
+                if let Some(board) = self
+                    .document
+                    .artboards
+                    .iter_mut()
+                    .find(|b| b.id == artboard_id)
+                {
+                    board.speaker_notes = Some(notes);
+                    true
+                } else {
+                    false
+                }
+            }
+            EditorCommand::ReflowPoster {
+                artboard_id,
+                orientation,
+            } => reflow_poster_artboard(&mut self.document, &artboard_id, orientation),
         }
     }
 
