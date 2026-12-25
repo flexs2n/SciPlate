@@ -7,6 +7,7 @@ pub mod curve;
 pub mod preflight;
 pub mod schema;
 pub mod subicon;
+pub mod svg_export;
 pub mod text_table;
 pub mod units;
 
@@ -38,6 +39,7 @@ pub use schema::{
 pub use subicon::{
     EraserStroke, IconNode, SubIconOverride, apply_subicon_overrides, build_even_odd_clip_path_d,
 };
+pub use svg_export::render_document_to_svg;
 pub use text_table::{
     CurvedTextNode, PlacedGlyph, RichTextNode, SCIENTIFIC_SYMBOLS, ScriptPosition, TableCell,
     TableNode, TextAlign, TextSpan,

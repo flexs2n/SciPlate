@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use biofig_core::{
+use crate::{
     AntibodyNode, ArrowheadKind, BasicShapeKind, BiofigDocument, BrushGeometry, ConnectorNode,
     CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, ParametricBrushNode,
     PointMm, ProteinKind, RectMm, RichTextNode, SceneNode, ScriptPosition, ShapeNode, TableNode,

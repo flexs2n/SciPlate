@@ -2,8 +2,9 @@ pub mod error;
 pub mod export;
 pub mod registry;
 pub mod restyle;
-pub mod svg_export;
 
+pub use biofig_core::svg_export;
+pub use biofig_core::render_document_to_svg;
 pub use error::IoError;
 pub use export::{
     ExportFormat, ExportManifest, ExportOptions, export_pdf_bytes, export_png_bytes,
@@ -11,7 +12,6 @@ pub use export::{
 };
 pub use registry::{IconRecord, IconRegistry, compute_sha256};
 pub use restyle::restyle_document;
-pub use svg_export::render_document_to_svg;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
