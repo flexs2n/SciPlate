@@ -8,12 +8,13 @@ Local-first, open-source scientific visual communication suite built around the 
 
 ## Workspace Architecture
 
-- `crates/biofig-core` (`MIT OR Apache-2.0`, WASM-clean): `.biofig` v2.1 schema, journal column presets (*Nature*, *Cell*, *Science*, *PNAS*), `kurbo` parametric bilayer & biological brushes (DNA double helix, RNA/polypeptide beads, blood vessel, cell layer), transmembrane snapping, smart object-to-object connectors, antibody builder, hybrid sub-icon overrides, non-destructive even-odd vector eraser, rich/curved text & native tables, command-pattern undo/redo, SPDX firewall, attribution ledger, Machado colorblind preflight linter, and SVG emitter.
+- `crates/biofig-core` (`MIT OR Apache-2.0`, WASM-clean): `.biofig` v2.1 schema, journal column presets (*Nature*, *Cell*, *Science*, *PNAS*), `kurbo` parametric bilayer & biological brushes (DNA double helix, RNA/polypeptide beads, blood vessel, cell layer), transmembrane snapping, smart object-to-object connectors, antibody builder, `Mol3dNode`, 4 curated open pathway templates, Brand Kit presets, hybrid sub-icon overrides, non-destructive even-odd vector eraser, rich/curved text & native tables, command-pattern undo/redo, SPDX firewall, attribution ledger, Machado colorblind preflight linter, and SVG emitter.
+- `crates/biofig-mol3d` (`MIT OR Apache-2.0`, WASM-clean): `.pdb`, `.cif` (mmCIF), and `.sdf` parsers + BioRender-style 2-tone cel-shaded cartoon/ribbon, molecular surface, ball-and-stick, and ligand highlight rendering.
 - `crates/biofig-normalize` (`MIT OR Apache-2.0`, WASM-clean): `usvg` flattening, named `<g>` & Oklab color-role preservation, Oklab solid & gradient stop remapping, physical stroke normalization, filter stripping, and embedded raster detection.
 - `crates/biofig-io` (`MIT OR Apache-2.0`): Native SVG, Vector PDF (`svg2pdf`), PNG & 600–1200 DPI LZW TIFF (`resvg` + `tiny-skia` + `tiff`), SQLite FTS5 icon registry, and journal/Brand Kit restyler.
 - `crates/biofig-wasm` (`MIT OR Apache-2.0`): `wasm-bindgen` in-process WebView bridge powering both `apps/desktop` and `apps/spike-canvas`.
-- `crates/sciplate-cli` (`MIT OR Apache-2.0`): Offline `sciplate` CLI (`init`, `export`, `lint`, `restyle`, `icons index`, `icons search`).
-- `apps/desktop` (`AGPL-3.0-only`): SciPlate v1.0 Tauri v2 Desktop Studio (React 19 + TypeScript + Tailwind CSS + Canvas2D + Rust-WASM kernel).
+- `crates/sciplate-cli` (`MIT OR Apache-2.0`): Offline `sciplate` CLI (`init`, `export`, `lint`, `restyle`, `icons index`, `icons search`) and offline stdio JSON-RPC 2.0 `sciplate mcp` server (9 tools).
+- `apps/desktop` (`AGPL-3.0-only`): SciPlate v1.1 Tauri v2 Desktop Studio (React 19 + TypeScript + Tailwind CSS + Canvas2D + Rust-WASM kernel + 3D PDB Studio + Templates/Brand Kits + live MCP file-watch reload).
 
 ## Quick Start
 
@@ -26,6 +27,7 @@ cargo run -p sciplate-cli -- export figure1.biofig --format svg,pdf,png,tiff --d
 cargo run -p sciplate-cli -- restyle figure1.biofig --preset cell_single_col -o figure1_cell.biofig
 cargo run -p sciplate-cli -- icons index --fixtures fixtures/open-svgs --db sciplate-icons.sqlite
 cargo run -p sciplate-cli -- icons search DNA --db sciplate-icons.sqlite --policy CC_BY_SAFE
+cargo run -p sciplate-cli -- mcp --fixtures fixtures/open-svgs
 ```
 
 ### SciPlate v1.0 Desktop Studio (WASM + Tauri v2)
