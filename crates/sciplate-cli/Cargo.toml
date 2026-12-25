@@ -11,6 +11,8 @@ path = "src/main.rs"
 [dependencies]
 biofig-core = { path = "../biofig-core" }
 biofig-io = { path = "../biofig-io" }
+biofig-mol3d = { path = "../biofig-mol3d" }
 biofig-normalize = { path = "../biofig-normalize" }
 clap.workspace = true
+serde.workspace = true
 serde_json.workspace = true

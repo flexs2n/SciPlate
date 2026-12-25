@@ -1,3 +1,5 @@
+mod mcp;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -58,6 +60,12 @@ enum Commands {
     Icons {
         #[command(subcommand)]
         action: IconCommands,
+    },
+    Mcp {
+        #[arg(long)]
+        icons_db: Option<PathBuf>,
+        #[arg(long)]
+        fixtures: Option<PathBuf>,
     },
 }
 
@@ -226,6 +234,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Ok(ExitCode::SUCCESS)
             }
         },
+        Commands::Mcp { icons_db, fixtures } => {
+            let server = mcp::McpServer::new(icons_db.as_deref(), fixtures.as_deref())?;
+            server.run_stdio()?;
+            Ok(ExitCode::SUCCESS)
+        }
     }
 }
 
