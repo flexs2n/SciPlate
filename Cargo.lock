@@ -128,6 +128,7 @@ name = "biofig-core"
 version = "0.1.0"
 dependencies = [
  "biofig-mol3d",
+ "biofig-stats",
  "kurbo 0.11.3",
  "serde",
  "serde_json",
@@ -192,6 +193,7 @@ dependencies = [
  "biofig-core",
  "biofig-mol3d",
  "biofig-normalize",
+ "biofig-stats",
  "js-sys",
  "serde",
  "serde-wasm-bindgen",
@@ -1172,6 +1174,7 @@ dependencies = [
  "biofig-io",
  "biofig-mol3d",
  "biofig-normalize",
+ "biofig-stats",
  "clap",
  "serde",
  "serde_json",
