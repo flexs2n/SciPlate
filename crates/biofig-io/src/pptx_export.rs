@@ -143,6 +143,7 @@ fn render_artwork_overlay(
                     | SceneNode::Icon(_)
                     | SceneNode::Antibody(_)
                     | SceneNode::Mol3d(_)
+                    | SceneNode::Plot(_)
                     | SceneNode::CurvedText(_)
             )
         })
@@ -164,6 +165,7 @@ fn render_artwork_overlay(
         artboards: vec![overlay_board],
         slide_master: None,
         assets: doc.assets.clone(),
+        datasets: doc.datasets.clone(),
         nodes: artwork_nodes,
     };
 

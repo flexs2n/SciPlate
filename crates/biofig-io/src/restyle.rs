@@ -52,6 +52,20 @@ pub fn restyle_document(
                 SceneNode::Table(tbl) => {
                     tbl.font_family = brand.font_family.clone();
                 }
+                SceneNode::Plot(plot) => {
+                    plot.style.font_family = brand.font_family.clone();
+                    plot.style.axis_color = brand.stroke_color.clone();
+                    plot.style.palette = vec![
+                        brand.primary_color.clone(),
+                        brand.secondary_color.clone(),
+                        brand.accent_color.clone(),
+                        "#E9C46A".to_string(),
+                        "#6D597A".to_string(),
+                    ];
+                    if let Some(ds) = updated.datasets.get(&plot.dataset_ref) {
+                        plot.rebuild_from_dataset(ds);
+                    }
+                }
                 _ => {}
             }
         }
