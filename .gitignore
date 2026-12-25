@@ -6,5 +6,6 @@ mutants.out*/
 .idea/
 node_modules/
 dist/
+*.tsbuildinfo
 apps/spike-canvas/src/wasm/
 reports/
