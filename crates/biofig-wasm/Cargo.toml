@@ -1,0 +1,16 @@
+[package]
+name = "biofig-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+biofig-core = { path = "../biofig-core" }
+biofig-normalize = { path = "../biofig-normalize" }
+js-sys.workspace = true
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+wasm-bindgen.workspace = true

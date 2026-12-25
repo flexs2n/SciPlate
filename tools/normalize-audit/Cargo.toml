@@ -1,0 +1,10 @@
+[package]
+name = "normalize-audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+biofig-normalize = { path = "../../crates/biofig-normalize" }
+serde.workspace = true
+serde_json.workspace = true
