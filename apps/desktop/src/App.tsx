@@ -7,6 +7,7 @@ import initWasm, {
   normalize_svg_to_palette,
   scientific_symbols,
 } from './wasm/biofig_wasm';
+import { GraphingStudioModal, type PlotCommitRequest } from './GraphingStudioModal';
 import { Mol3dStudioModal, type Mol3dBakeRequest } from './Mol3dStudioModal';
 import { clientToArtboardMm, renderStudioDocument } from './canvasRenderer';
 import { findNearestMembrane, hitTestControlHandle, hitTestNode, type ControlHandleHit } from './hitTest';
@@ -25,6 +26,7 @@ import type {
   JournalSpec,
   LicensePolicy,
   Mol3dNode,
+  PlotNode,
   PointMm,
   PreflightReport,
   SceneNode,
@@ -62,6 +64,8 @@ export function App() {
   const [symbols, setSymbols] = useState<Array<[string, string]>>([]);
   const [molModalOpen, setMolModalOpen] = useState(false);
   const [editingMolNode, setEditingMolNode] = useState<Mol3dNode | null>(null);
+  const [graphModalOpen, setGraphModalOpen] = useState(false);
+  const [editingPlotNode, setEditingPlotNode] = useState<PlotNode | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
@@ -87,6 +91,18 @@ export function App() {
     for (const node of document.nodes) {
       if (node.node_type === 'mol3d') {
         const fp = `mol3d:${node.cached_svg.length}:${node.camera_quaternion.join(',')}:${node.representation}`;
+        if (iconFingerprintsRef.current.get(node.id) === fp) {
+          continue;
+        }
+        iconFingerprintsRef.current.set(node.id, fp);
+        const img = new Image();
+        img.onload = onLoaded;
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(node.cached_svg)}`;
+        iconImagesRef.current.set(node.id, img);
+        continue;
+      }
+      if (node.node_type === 'plot') {
+        const fp = `plot:${node.cached_svg.length}:${node.summary_line}:${node.kind}`;
         if (iconFingerprintsRef.current.get(node.id) === fp) {
           continue;
         }
@@ -740,6 +756,29 @@ export function App() {
     refreshView(tool, [req.id]);
   };
 
+  const handleCommitPlot = (req: PlotCommitRequest) => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    const x = editingPlotNode ? editingPlotNode.position.x : 94;
+    const y = editingPlotNode ? editingPlotNode.position.y : 58;
+    const summary = editor.upsert_plot_and_dataset(
+      activeArtboardId,
+      req.dataset,
+      req.plotId,
+      req.plotKind,
+      x,
+      y,
+      req.style
+    );
+    setGraphModalOpen(false);
+    setEditingPlotNode(null);
+    setSelectedIds([req.plotId]);
+    setStatusMessage(`Embedded live plot (${summary})`);
+    refreshView(tool, [req.plotId]);
+  };
+
   const handleCanvasDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const editor = editorRef.current;
     if (!editor || !doc) {
@@ -753,6 +792,9 @@ export function App() {
     if (node && node.node_type === 'mol3d') {
       setEditingMolNode(node);
       setMolModalOpen(true);
+    } else if (node && node.node_type === 'plot') {
+      setEditingPlotNode(node);
+      setGraphModalOpen(true);
     }
   };
 
@@ -890,7 +932,7 @@ export function App() {
       <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
           <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
-            SciPlate v1.5
+            SciPlate v2.0
           </span>
           <div className="flex overflow-hidden rounded border border-slate-700 bg-slate-800">
             {(['illustration', 'poster', 'slides'] as const).map((m) => (
@@ -1028,6 +1070,16 @@ export function App() {
             className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
           >
             +
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingPlotNode(null);
+              setGraphModalOpen(true);
+            }}
+            className="rounded border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/30"
+          >
+            Graphing Studio
           </button>
           <button
             type="button"
@@ -1505,6 +1557,27 @@ export function App() {
                       </div>
                     )}
 
+                    {selectedNode.node_type === 'plot' && (
+                      <div className="space-y-2 border-t border-slate-800 pt-2">
+                        <div className="text-[11px] font-semibold text-emerald-300">
+                          {selectedNode.summary_line}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Dataset: {selectedNode.dataset_ref} · Kind: {selectedNode.kind}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPlotNode(selectedNode);
+                            setGraphModalOpen(true);
+                          }}
+                          className="w-full rounded border border-emerald-500/40 bg-emerald-500/20 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/30"
+                        >
+                          Edit Live Data & Biostatistics
+                        </button>
+                      </div>
+                    )}
+
                     {selectedNode.node_type === 'rich_text' && (
                       <label className="block space-y-1 border-t border-slate-800 pt-2">
                         <div className="flex justify-between">
@@ -1667,6 +1740,23 @@ export function App() {
             setEditingMolNode(null);
           }}
           onBake={handleBakeMol3d}
+        />
+      )}
+
+      {graphModalOpen && (
+        <GraphingStudioModal
+          initialPlot={editingPlotNode}
+          initialDataset={
+            editingPlotNode && doc?.datasets
+              ? (doc.datasets[editingPlotNode.dataset_ref] ?? null)
+              : null
+          }
+          paletteSlug={doc?.meta.palette_slug ?? 'nature'}
+          onClose={() => {
+            setGraphModalOpen(false);
+            setEditingPlotNode(null);
+          }}
+          onCommit={handleCommitPlot}
         />
       )}
     </div>

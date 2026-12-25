@@ -144,6 +144,120 @@ export interface Mol3dNode {
   cached_svg: string;
 }
 
+export type DatasetKind = 'column_groups' | 'xy_replicates';
+
+export interface DataGroup {
+  name: string;
+  rows: Array<Array<number | null>>;
+  excluded: boolean[][];
+}
+
+export interface DatasetTable {
+  id: string;
+  title: string;
+  source_format: string;
+  kind: DatasetKind;
+  x_label: string;
+  y_label: string;
+  x_values: number[];
+  groups: DataGroup[];
+}
+
+export type PlotKind =
+  | 'bar_with_points'
+  | 'box_whisker'
+  | 'dose_response_4pl'
+  | 'michaelis_menten'
+  | 'linear_fit';
+
+export interface PlotStyle {
+  width_mm: number;
+  height_mm: number;
+  font_family: string;
+  font_size_pt: number;
+  palette: string[];
+  axis_color: string;
+  error_bar_mode: 'sd' | 'sem';
+  show_significance: boolean;
+  show_individual_points: boolean;
+}
+
+export interface PlotNode {
+  node_type: 'plot';
+  id: string;
+  dataset_ref: string;
+  kind: PlotKind;
+  position: PointMm;
+  style: PlotStyle;
+  cached_svg: string;
+  summary_line: string;
+}
+
+export interface GraphAnalysisResult {
+  svg: string;
+  summary_line: string;
+  group_summaries: Array<{
+    name: string;
+    summary: {
+      n: number;
+      mean: number;
+      sd: number;
+      sem: number;
+      median: number;
+      q1: number;
+      q3: number;
+      min: number;
+      max: number;
+    };
+    grubbs_indices: number[];
+    rout_indices: number[];
+  }>;
+  t_test: {
+    t_statistic: number;
+    df: number;
+    p_value: number;
+    stars: string;
+  } | null;
+  mann_whitney: {
+    u_statistic: number;
+    z_score: number;
+    p_value: number;
+    stars: string;
+  } | null;
+  anova: {
+    f_statistic: number;
+    df_between: number;
+    df_within: number;
+    p_value: number;
+    stars: string;
+    post_hoc: Array<{
+      group_a: string;
+      group_b: string;
+      mean_diff: number;
+      p_adjusted: number;
+      stars: string;
+    }>;
+  } | null;
+  four_pl: {
+    bottom: number;
+    top: number;
+    log_ic50: number;
+    ic50: number;
+    hill_slope: number;
+    r_squared: number;
+  } | null;
+  michaelis_menten: {
+    v_max: number;
+    k_m: number;
+    r_squared: number;
+  } | null;
+  linear_fit: {
+    slope: number;
+    intercept: number;
+    r_squared: number;
+  } | null;
+}
+
 export interface ConnectorNode {
   node_type: 'connector';
   id: string;
@@ -277,6 +391,7 @@ export type SceneNode =
   | ProteinNode
   | IconNode
   | Mol3dNode
+  | PlotNode
   | ConnectorNode
   | AntibodyNode
   | RichTextNode
@@ -353,6 +468,7 @@ export interface BiofigDocument {
   artboards: Artboard[];
   slide_master?: SlideMasterConfig | null;
   assets: Record<string, EmbeddedAsset>;
+  datasets?: Record<string, DatasetTable>;
   nodes: SceneNode[];
 }
 

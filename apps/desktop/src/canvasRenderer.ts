@@ -11,6 +11,7 @@ import {
   type MembraneNode,
   type Mol3dNode,
   type ParametricBrushNode,
+  type PlotNode,
   type PointMm,
   type ProteinNode,
   type RichTextNode,
@@ -143,6 +144,9 @@ export function renderStudioDocument(
         break;
       case 'mol3d':
         drawMol3d(ctx, node, options.iconImages);
+        break;
+      case 'plot':
+        drawPlot(ctx, node, options.iconImages);
         break;
       case 'protein':
         drawProtein(ctx, node);
@@ -578,6 +582,25 @@ function drawMol3d(
   ctx.textAlign = 'center';
   ctx.fillStyle = '#0F172A';
   ctx.fillText(mol.label, mol.position.x, mol.position.y + mol.height_mm * 0.5 + 2.8);
+  ctx.restore();
+}
+
+function drawPlot(
+  ctx: CanvasRenderingContext2D,
+  plot: PlotNode,
+  iconImages: Map<string, HTMLImageElement>
+): void {
+  const img = iconImages.get(plot.id);
+  ctx.save();
+  if (img && img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, plot.position.x, plot.position.y, plot.style.width_mm, plot.style.height_mm);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(plot.position.x, plot.position.y, plot.style.width_mm, plot.style.height_mm);
+  }
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 0.25;
+  ctx.strokeRect(plot.position.x, plot.position.y, plot.style.width_mm, plot.style.height_mm);
   ctx.restore();
 }
 
