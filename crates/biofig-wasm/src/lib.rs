@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use biofig_core::{
     AntibodyGeometry, ArcLengthIndex, BilayerStyle, BiofigDocument, BrandKitTheme, BrushGeometry,
     EditorCommand, EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, Mol3dNode,
-    PlacedGlyph, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
+    PlacedGlyph, PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
     SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
     Vec2Mm, apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
     build_slide_deck_document, builtin_brand_kits, generate_bilayer, generate_brush_geometry,
@@ -14,6 +14,15 @@ use biofig_mol3d::{
     sample_gpcr_helix_bundle_pdb,
 };
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
+use biofig_stats::{
+    DatasetKind, DatasetTable, DescriptiveSummary, FourPlFit, LinearFit, MannWhitneyResult,
+    MichaelisMentenFit, OneWayAnovaResult, PlotKind, PlotStyle, TTestResult,
+    detect_outliers_grubbs, detect_outliers_rout, fit_4pl_dose_response, fit_linear,
+    fit_michaelis_menten, mann_whitney_u, one_way_anova, parse_csv, parse_prism_zip_bytes,
+    parse_pzfx, parse_xlsx_bytes, render_plot_svg, sample_anova_groups_dataset,
+    sample_dose_response_dataset, sample_michaelis_menten_dataset, summarize_values,
+    unpaired_t_test,
+};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
@@ -38,6 +47,33 @@ struct PackedBilayer {
     tails: Vec<f32>,
     parted_count: usize,
     clamped_count: usize,
+}
+
+#[derive(Serialize)]
+struct GroupStatSummary {
+    name: String,
+    summary: DescriptiveSummary,
+    grubbs_indices: Vec<usize>,
+    rout_indices: Vec<usize>,
+}
+
+#[derive(Serialize)]
+struct GraphAnalysisResult {
+    svg: String,
+    summary_line: String,
+    group_summaries: Vec<GroupStatSummary>,
+    t_test: Option<TTestResult>,
+    mann_whitney: Option<MannWhitneyResult>,
+    anova: Option<OneWayAnovaResult>,
+    four_pl: Option<FourPlFit>,
+    michaelis_menten: Option<MichaelisMentenFit>,
+    linear_fit: Option<LinearFit>,
+}
+
+#[derive(Serialize)]
+struct FlaggedOutliersResult {
+    dataset: DatasetTable,
+    flagged_count: usize,
 }
 
 #[derive(Serialize)]
@@ -90,6 +126,184 @@ pub fn sample_pdb_structure() -> String {
 #[wasm_bindgen]
 pub fn sample_sdf_structure() -> String {
     sample_caffeine_sdf()
+}
+
+#[wasm_bindgen]
+pub fn sample_graph_datasets() -> Result<JsValue, JsValue> {
+    let list = vec![
+        sample_dose_response_dataset(),
+        sample_anova_groups_dataset(),
+        sample_michaelis_menten_dataset(),
+    ];
+    serde_wasm_bindgen::to_value(&list).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn parse_graph_csv(id: &str, title: &str, raw_csv: &str) -> Result<JsValue, JsValue> {
+    let ds = parse_csv(id, title, raw_csv).map_err(|err| JsValue::from_str(&err.to_string()))?;
+    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn parse_graph_pzfx(id: &str, raw_xml: &str) -> Result<JsValue, JsValue> {
+    let ds = parse_pzfx(id, raw_xml).map_err(|err| JsValue::from_str(&err.to_string()))?;
+    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn parse_graph_xlsx(id: &str, title: &str, bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let ds = parse_xlsx_bytes(id, title, bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
+    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn parse_graph_prism(id: &str, bytes: &[u8]) -> Result<JsValue, JsValue> {
+    let ds = parse_prism_zip_bytes(id, bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
+    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn analyze_dataset_stats(
+    dataset_js: JsValue,
+    plot_kind_str: &str,
+    style_js: JsValue,
+) -> Result<JsValue, JsValue> {
+    let dataset: DatasetTable = serde_wasm_bindgen::from_value(dataset_js)
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let style: PlotStyle = if style_js.is_null() || style_js.is_undefined() {
+        PlotStyle::default()
+    } else {
+        serde_wasm_bindgen::from_value(style_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?
+    };
+    let plot_kind = parse_plot_kind(plot_kind_str);
+    let rendered = render_plot_svg(&dataset, plot_kind, &style);
+
+    let mut group_summaries = Vec::with_capacity(dataset.groups.len());
+    let mut group_labels = Vec::with_capacity(dataset.groups.len());
+    let mut group_values = Vec::with_capacity(dataset.groups.len());
+
+    for group in &dataset.groups {
+        let vals = group.active_values();
+        let grubbs_indices = detect_outliers_grubbs(&vals, 0.05)
+            .into_iter()
+            .map(|o| o.index)
+            .collect();
+        let rout_indices = detect_outliers_rout(&vals, 1.0)
+            .into_iter()
+            .map(|o| o.index)
+            .collect();
+        if let Ok(summary) = summarize_values(&vals) {
+            group_summaries.push(GroupStatSummary {
+                name: group.name.clone(),
+                summary,
+                grubbs_indices,
+                rout_indices,
+            });
+        }
+        group_labels.push(group.name.clone());
+        group_values.push(vals);
+    }
+
+    let (t_test, mann_whitney, anova) = if dataset.kind == DatasetKind::ColumnGroups {
+        if group_values.len() == 2 {
+            (
+                unpaired_t_test(&group_values[0], &group_values[1], true).ok(),
+                mann_whitney_u(&group_values[0], &group_values[1]).ok(),
+                None,
+            )
+        } else if group_values.len() >= 3 {
+            (
+                None,
+                None,
+                one_way_anova(&group_labels, &group_values, None).ok(),
+            )
+        } else {
+            (None, None, None)
+        }
+    } else {
+        (None, None, None)
+    };
+
+    let (four_pl, michaelis_menten, linear_fit) = if dataset.kind == DatasetKind::XyReplicates {
+        let pts = dataset.xy_points(0);
+        (
+            fit_4pl_dose_response(&pts).ok(),
+            fit_michaelis_menten(&pts).ok(),
+            fit_linear(&pts).ok(),
+        )
+    } else {
+        (None, None, None)
+    };
+
+    let result = GraphAnalysisResult {
+        svg: rendered.svg,
+        summary_line: rendered.summary_line,
+        group_summaries,
+        t_test,
+        mann_whitney,
+        anova,
+        four_pl,
+        michaelis_menten,
+        linear_fit,
+    };
+    serde_wasm_bindgen::to_value(&result).map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn flag_dataset_outliers(dataset_js: JsValue, method: &str) -> Result<JsValue, JsValue> {
+    let mut dataset: DatasetTable = serde_wasm_bindgen::from_value(dataset_js)
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let mut flagged_count = 0usize;
+
+    for group in &mut dataset.groups {
+        let mut active_coords = Vec::new();
+        let mut active_vals = Vec::new();
+        for (r_idx, row) in group.rows.iter().enumerate() {
+            for (c_idx, cell) in row.iter().enumerate() {
+                let excl = group
+                    .excluded
+                    .get(r_idx)
+                    .and_then(|r| r.get(c_idx))
+                    .copied()
+                    .unwrap_or(false);
+                if !excl
+                    && let Some(val) = cell
+                    && val.is_finite()
+                {
+                    active_coords.push((r_idx, c_idx));
+                    active_vals.push(*val);
+                }
+            }
+        }
+        let outliers = if method == "rout" {
+            detect_outliers_rout(&active_vals, 1.0)
+        } else {
+            detect_outliers_grubbs(&active_vals, 0.05)
+        };
+        for out in outliers {
+            if let Some(&(r_idx, c_idx)) = active_coords.get(out.index) {
+                group.set_excluded(r_idx, c_idx, true);
+                flagged_count += 1;
+            }
+        }
+    }
+
+    serde_wasm_bindgen::to_value(&FlaggedOutliersResult {
+        dataset,
+        flagged_count,
+    })
+    .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+fn parse_plot_kind(raw: &str) -> PlotKind {
+    match raw {
+        "box_whisker" => PlotKind::BoxWhisker,
+        "dose_response_4pl" => PlotKind::DoseResponse4pl,
+        "michaelis_menten" => PlotKind::MichaelisMenten,
+        "linear_fit" => PlotKind::LinearFit,
+        _ => PlotKind::BarWithPoints,
+    }
 }
 
 #[wasm_bindgen]
@@ -271,6 +485,20 @@ impl WasmBiofigEditor {
                     ];
                     let _ = mol.rebake_from_inline();
                 }
+                SceneNode::Plot(plot) => {
+                    plot.style.font_family = kit.font_family.clone();
+                    plot.style.axis_color = kit.stroke_color.clone();
+                    plot.style.palette = vec![
+                        kit.primary_color.clone(),
+                        kit.secondary_color.clone(),
+                        kit.accent_color.clone(),
+                        "#E9C46A".to_string(),
+                        "#6D597A".to_string(),
+                    ];
+                    if let Some(ds) = self.session.document.datasets.get(&plot.dataset_ref) {
+                        plot.rebuild_from_dataset(ds);
+                    }
+                }
                 _ => {}
             }
         }
@@ -317,6 +545,37 @@ impl WasmBiofigEditor {
             });
         }
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_plot_and_dataset(
+        &mut self,
+        artboard_id: &str,
+        dataset_js: JsValue,
+        plot_id: &str,
+        plot_kind_str: &str,
+        x_mm: f64,
+        y_mm: f64,
+        style_js: JsValue,
+    ) -> Result<String, JsValue> {
+        let dataset: DatasetTable = serde_wasm_bindgen::from_value(dataset_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let style: PlotStyle = if style_js.is_null() || style_js.is_undefined() {
+            PlotStyle::default()
+        } else {
+            serde_wasm_bindgen::from_value(style_js)
+                .map_err(|err| JsValue::from_str(&err.to_string()))?
+        };
+        let kind = parse_plot_kind(plot_kind_str);
+        let plot = PlotNode::from_dataset(plot_id, &dataset, kind, PointMm::new(x_mm, y_mm), style);
+        let summary = plot.summary_line.clone();
+
+        self.session.execute(EditorCommand::UpsertDataset { dataset });
+        self.session.execute(EditorCommand::UpsertPlot {
+            artboard_id: artboard_id.to_string(),
+            plot,
+        });
+        Ok(summary)
     }
 
     pub fn export_canonical_json(&self) -> Result<String, JsValue> {
