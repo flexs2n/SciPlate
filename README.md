@@ -6,26 +6,44 @@ Local-first, open-source scientific visual communication suite built around the 
 
 - [Technical Specification v2.1](docs/TECHNICAL_SPEC_v2_1.md)
 
-## Phase 0 De-Risking Spike
+## Workspace Architecture
 
-### 1. Oklab SVG Normalizer Audit (20 Open SVGs)
+- `crates/biofig-core` (`MIT OR Apache-2.0`, WASM-clean): `.biofig` v2.1 schema, journal column presets (*Nature*, *Cell*, *Science*, *PNAS*), `kurbo` parametric bilayer & biological brushes (DNA double helix, RNA/polypeptide beads, blood vessel, cell layer), transmembrane snapping, smart object-to-object connectors, antibody builder, hybrid sub-icon overrides, non-destructive even-odd vector eraser, rich/curved text & native tables, command-pattern undo/redo, SPDX firewall, attribution ledger, Machado colorblind preflight linter, and SVG emitter.
+- `crates/biofig-normalize` (`MIT OR Apache-2.0`, WASM-clean): `usvg` flattening, named `<g>` & Oklab color-role preservation, Oklab solid & gradient stop remapping, physical stroke normalization, filter stripping, and embedded raster detection.
+- `crates/biofig-io` (`MIT OR Apache-2.0`): Native SVG, Vector PDF (`svg2pdf`), PNG & 600–1200 DPI LZW TIFF (`resvg` + `tiny-skia` + `tiff`), SQLite FTS5 icon registry, and journal/Brand Kit restyler.
+- `crates/biofig-wasm` (`MIT OR Apache-2.0`): `wasm-bindgen` in-process WebView bridge powering both `apps/desktop` and `apps/spike-canvas`.
+- `crates/sciplate-cli` (`MIT OR Apache-2.0`): Offline `sciplate` CLI (`init`, `export`, `lint`, `restyle`, `icons index`, `icons search`).
+- `apps/desktop` (`AGPL-3.0-only`): SciPlate v1.0 Tauri v2 Desktop Studio (React 19 + TypeScript + Tailwind CSS + Canvas2D + Rust-WASM kernel).
+
+## Quick Start
+
+### Offline `sciplate` CLI
+
+```bash
+cargo run -p sciplate-cli -- init --output figure1.biofig --preset nature_double_col
+cargo run -p sciplate-cli -- lint figure1.biofig --strict
+cargo run -p sciplate-cli -- export figure1.biofig --format svg,pdf,png,tiff --dpi 600 --out ./build
+cargo run -p sciplate-cli -- restyle figure1.biofig --preset cell_single_col -o figure1_cell.biofig
+cargo run -p sciplate-cli -- icons index --fixtures fixtures/open-svgs --db sciplate-icons.sqlite
+cargo run -p sciplate-cli -- icons search DNA --db sciplate-icons.sqlite --policy CC_BY_SAFE
+```
+
+### SciPlate v1.0 Desktop Studio (WASM + Tauri v2)
+
+```bash
+cargo build --release -p biofig-wasm --target wasm32-unknown-unknown
+wasm-bindgen target/wasm32-unknown-unknown/release/biofig_wasm.wasm --out-dir apps/desktop/src/wasm --target web
+pnpm --dir apps/desktop install
+pnpm --dir apps/desktop dev
+```
+
+### Phase 0 Oklab Normalizer Audit (20 Bioicons SVGs)
 
 ```bash
 cargo run -p normalize-audit -- fixtures/open-svgs reports
 ```
 
-Opens `reports/normalizer-audit.html` for a side-by-side comparison of 20 real Bioicons SVGs across **Nature**, **Cell**, **Science**, and **Okabe-Ito** palettes, plus `reports/normalizer-audit.json` metrics.
-
-### 2. 120 FPS Bilayer Brush & Protein Snapping Demo (Rust → WASM → Canvas2D)
-
-```bash
-cargo build --release -p biofig-wasm --target wasm32-unknown-unknown
-wasm-bindgen target/wasm32-unknown-unknown/release/biofig_wasm.wasm --out-dir apps/spike-canvas/src/wasm --target web
-pnpm --dir apps/spike-canvas install
-pnpm --dir apps/spike-canvas dev
-```
-
 ## Licensing
 
-- **Core crates (`crates/biofig-*`) and `.biofig` format:** Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
-- **SciPlate desktop application (`apps/`):** Licensed under [AGPL-3.0](LICENSE).
+- **Core crates (`crates/biofig-*`, `crates/sciplate-cli`) and `.biofig` format:** Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+- **SciPlate desktop application (`apps/desktop`):** Licensed under [AGPL-3.0](LICENSE).
