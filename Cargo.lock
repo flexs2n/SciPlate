@@ -134,6 +134,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "biofig-mol3d"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "biofig-normalize"
 version = "0.1.0"
 dependencies = [

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/biofig-core",
+    "crates/biofig-mol3d",
     "crates/biofig-normalize",
     "crates/biofig-io",
     "crates/biofig-wasm",
