@@ -3,10 +3,11 @@ use std::collections::BTreeMap;
 use biofig_core::{
     AntibodyGeometry, ArcLengthIndex, BilayerStyle, BiofigDocument, BrandKitTheme, BrushGeometry,
     EditorCommand, EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, Mol3dNode,
-    PlacedGlyph, PointMm, RectMm, RoutedConnector, SCIENTIFIC_SYMBOLS, SceneNode, SceneState,
-    SnapConfig, TransmembraneProtein, Vec2Mm, apply_subicon_overrides, build_pathway_template,
-    builtin_brand_kits, generate_bilayer, generate_brush_geometry, list_pathway_templates,
-    render_document_to_svg, route_connector, run_preflight,
+    PlacedGlyph, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
+    SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
+    Vec2Mm, apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
+    build_slide_deck_document, builtin_brand_kits, generate_bilayer, generate_brush_geometry,
+    list_pathway_templates, render_document_to_svg, route_connector, run_preflight,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -327,6 +328,50 @@ impl WasmBiofigEditor {
 
     pub fn export_svg(&self) -> String {
         render_document_to_svg(&self.session.document, None)
+    }
+
+    pub fn export_artboard_svg(&self, artboard_id: &str) -> String {
+        render_document_to_svg(&self.session.document, Some(artboard_id))
+    }
+
+    pub fn switch_document_mode(&mut self, mode: &str) -> bool {
+        match mode {
+            "illustration" => {
+                self.session = EditorSession::showcase();
+                true
+            }
+            "poster" => {
+                let poster = build_conference_poster_document(
+                    PosterSizePreset::A0,
+                    PosterOrientation::Landscape,
+                );
+                self.session = EditorSession::new(poster);
+                true
+            }
+            "slides" => {
+                let deck = build_slide_deck_document(SlideAspectRatio::Widescreen16x9);
+                self.session = EditorSession::new(deck);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn poster_section_rects(&self, artboard_id: &str) -> Result<JsValue, JsValue> {
+        let rects = self
+            .session
+            .document
+            .artboards
+            .iter()
+            .find(|b| b.id == artboard_id)
+            .and_then(|board| {
+                board
+                    .poster_layout
+                    .as_ref()
+                    .map(|l| l.compute_section_rects(board.width_mm, board.height_mm))
+            })
+            .unwrap_or_default();
+        serde_wasm_bindgen::to_value(&rects).map_err(|err| JsValue::from_str(&err.to_string()))
     }
 
     pub fn get_document(&self) -> Result<JsValue, JsValue> {
