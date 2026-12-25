@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use biofig_core::{
-    BiofigDocument, BrandKitTheme, JournalPreset, LicensePolicy, default_v1_showcase_document,
+    BiofigDocument, BrandKitTheme, JournalPreset, LicensePolicy, PosterOrientation,
+    PosterSizePreset, SlideAspectRatio, build_conference_poster_document,
+    build_slide_deck_document, default_v1_showcase_document, reflow_poster_artboard,
     run_preflight,
 };
 use biofig_io::{
@@ -27,6 +29,15 @@ enum Commands {
         output: PathBuf,
         #[arg(long, default_value = "nature_double_col")]
         preset: String,
+        #[arg(long, default_value = "illustration")]
+        mode: String,
+    },
+    ReflowPoster {
+        input: PathBuf,
+        #[arg(long, default_value = "portrait")]
+        orientation: String,
+        #[arg(short, long)]
+        output: PathBuf,
     },
     Export {
         input: PathBuf,
@@ -101,9 +112,22 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<ExitCode, String> {
     match cli.command {
-        Commands::Init { output, preset } => {
-            let mut doc = default_v1_showcase_document();
-            if let Some(parsed) = JournalPreset::from_slug(&preset) {
+        Commands::Init {
+            output,
+            preset,
+            mode,
+        } => {
+            let mut doc = match mode.trim().to_ascii_lowercase().as_str() {
+                "poster" => build_conference_poster_document(
+                    PosterSizePreset::A0,
+                    PosterOrientation::Landscape,
+                ),
+                "slides" => build_slide_deck_document(SlideAspectRatio::Widescreen16x9),
+                _ => default_v1_showcase_document(),
+            };
+            if mode == "illustration"
+                && let Some(parsed) = JournalPreset::from_slug(&preset)
+            {
                 doc = restyle_document(&doc, Some(parsed), None).map_err(|e| e.to_string())?;
             }
             let json = doc.to_canonical_json().map_err(|e| e.to_string())?;
@@ -113,7 +137,31 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             fs::write(&output, json).map_err(|e| e.to_string())?;
-            println!("Created {}", output.display());
+            println!("Created {} ({})", output.display(), mode);
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::ReflowPoster {
+            input,
+            orientation,
+            output,
+        } => {
+            let mut doc = load_document(&input)?;
+            let target = if orientation.eq_ignore_ascii_case("landscape") {
+                PosterOrientation::Landscape
+            } else {
+                PosterOrientation::Portrait
+            };
+            let board_id = doc
+                .artboards
+                .first()
+                .map(|b| b.id.clone())
+                .ok_or_else(|| "document has no artboards".to_string())?;
+            if !reflow_poster_artboard(&mut doc, &board_id, target) {
+                return Err("document artboard does not have a poster grid layout".to_string());
+            }
+            let json = doc.to_canonical_json().map_err(|e| e.to_string())?;
+            fs::write(&output, json).map_err(|e| e.to_string())?;
+            println!("Reflowed poster ({:?}) -> {}", target, output.display());
             Ok(ExitCode::SUCCESS)
         }
         Commands::Export {

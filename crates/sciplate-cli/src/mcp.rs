@@ -6,8 +6,9 @@ use biofig_core::{
     AnchorPort, ArrowheadKind, AssetOrigin, BezierPath, BilayerStyle, BiofigDocument,
     BrandKitTheme, BrushKind, ConnectorEndpoint, ConnectorNode, ConnectorStyle, CubicSegment,
     EmbeddedAsset, IconNode, JournalPreset, LicensePolicy, MembraneNode, ParametricBrushNode,
-    ParametricBrushStyle, PointMm, PtmBadge, RoutingMode, SceneNode, build_pathway_template,
-    builtin_brand_kits, list_pathway_templates, run_preflight,
+    ParametricBrushStyle, PointMm, PosterOrientation, PosterSizePreset, PtmBadge, RoutingMode,
+    SceneNode, SlideAspectRatio, build_conference_poster_document, build_pathway_template,
+    build_slide_deck_document, builtin_brand_kits, list_pathway_templates, run_preflight,
 };
 use biofig_io::{
     ExportFormat, ExportOptions, IconRegistry, bake_mol3d_from_content, bake_mol3d_from_file,
@@ -162,7 +163,12 @@ impl McpServer {
 
     fn tool_create_figure(&self, args: &Value) -> Result<Value, String> {
         let path = required_path(args, "path")?;
-        let doc = if let Some(template_id) = str_arg(args, "template") {
+        let mode = str_arg(args, "mode").unwrap_or("illustration");
+        let doc = if mode == "poster" {
+            build_conference_poster_document(PosterSizePreset::A0, PosterOrientation::Landscape)
+        } else if mode == "slides" {
+            build_slide_deck_document(SlideAspectRatio::Widescreen16x9)
+        } else if let Some(template_id) = str_arg(args, "template") {
             build_pathway_template(template_id)
                 .ok_or_else(|| format!("unknown template '{}'", template_id))?
         } else {
@@ -174,8 +180,9 @@ impl McpServer {
         };
         save_doc_atomic(&path, &doc)?;
         Ok(text_result(format!(
-            "Created {} ({} nodes)",
+            "Created {} ({} artboard(s), {} nodes)",
             path.display(),
+            doc.artboards.len(),
             doc.nodes.len()
         )))
     }
