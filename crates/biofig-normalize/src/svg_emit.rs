@@ -1,0 +1,330 @@
+use std::collections::BTreeSet;
+use std::fmt::Write;
+
+use usvg::tiny_skia_path::{PathSegment, Transform};
+
+use crate::palette::{JournalPalette, RgbColor, remap_gradient_stops, remap_solid_color};
+use crate::stroke::{StrokePolicy, average_transform_scale, normalize_stroke_width};
+
+pub struct EmitContext {
+    pub palette: JournalPalette,
+    pub stroke_policy: StrokePolicy,
+    pub viewbox_width: f32,
+    pub viewbox_height: f32,
+    pub defs: String,
+    pub body: String,
+    pub gradient_counter: usize,
+    pub paths_emitted: usize,
+    pub gradients_remapped: usize,
+    pub filters_stripped: usize,
+    pub raster_images_flagged: usize,
+    pub named_groups: BTreeSet<String>,
+    pub color_roles: BTreeSet<String>,
+}
+
+impl EmitContext {
+    pub fn new(
+        palette: JournalPalette,
+        stroke_policy: StrokePolicy,
+        viewbox_width: f32,
+        viewbox_height: f32,
+    ) -> Self {
+        Self {
+            palette,
+            stroke_policy,
+            viewbox_width,
+            viewbox_height,
+            defs: String::new(),
+            body: String::new(),
+            gradient_counter: 0,
+            paths_emitted: 0,
+            gradients_remapped: 0,
+            filters_stripped: 0,
+            raster_images_flagged: 0,
+            named_groups: BTreeSet::new(),
+            color_roles: BTreeSet::new(),
+        }
+    }
+
+    pub fn emit_tree(&mut self, tree: &usvg::Tree) -> String {
+        self.visit_group(tree.root(), 1.0);
+
+        let mut output = String::with_capacity(self.defs.len() + self.body.len() + 128);
+        let _ = write!(
+            output,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\">",
+            format_num(self.viewbox_width),
+            format_num(self.viewbox_height)
+        );
+        if !self.defs.is_empty() {
+            output.push_str("<defs>");
+            output.push_str(&self.defs);
+            output.push_str("</defs>");
+        }
+        output.push_str(&self.body);
+        output.push_str("</svg>");
+        output
+    }
+
+    fn visit_group(&mut self, group: &usvg::Group, inherited_opacity: f32) {
+        if !group.filters().is_empty() {
+            self.filters_stripped += group.filters().len();
+        }
+
+        let effective_opacity = inherited_opacity * group.opacity().get();
+        let has_semantic_name = !group.id().is_empty();
+        if has_semantic_name {
+            self.named_groups.insert(group.id().to_string());
+            let _ = write!(
+                self.body,
+                "<g id=\"{}\" data-group-kind=\"semantic\">",
+                escape_xml(group.id())
+            );
+        }
+
+        for child in group.children() {
+            match child {
+                usvg::Node::Group(sub_group) => self.visit_group(sub_group, effective_opacity),
+                usvg::Node::Path(path) => self.emit_path(path, effective_opacity),
+                usvg::Node::Image(_) => {
+                    self.raster_images_flagged += 1;
+                }
+                usvg::Node::Text(text) => {
+                    self.visit_group(text.flattened(), effective_opacity);
+                }
+            }
+        }
+
+        if has_semantic_name {
+            self.body.push_str("</g>");
+        }
+    }
+
+    fn emit_path(&mut self, path: &usvg::Path, inherited_opacity: f32) {
+        if !path.is_visible() {
+            return;
+        }
+
+        let transformed = match path.data().clone().transform(path.abs_transform()) {
+            Some(data) => data,
+            None => return,
+        };
+        let path_data = encode_path_data(&transformed);
+        if path_data.is_empty() {
+            return;
+        }
+
+        let (fill_attr, fill_opacity, fill_rule, fill_role) = match path.fill() {
+            Some(fill) => {
+                let (paint_str, role) = self.emit_paint(fill.paint(), path.abs_transform());
+                let opacity = fill.opacity().get() * inherited_opacity;
+                let rule = match fill.rule() {
+                    usvg::FillRule::NonZero => None,
+                    usvg::FillRule::EvenOdd => Some("evenodd"),
+                };
+                (paint_str, opacity, rule, Some(role))
+            }
+            None => ("none".to_string(), 1.0, None, None),
+        };
+
+        let mut primary_role = fill_role.unwrap_or("neutral");
+
+        let stroke_attrs = path.stroke().map(|stroke| {
+            let (paint_str, role) = self.emit_paint(stroke.paint(), path.abs_transform());
+            if fill_role.is_none() || primary_role == "neutral" {
+                primary_role = role;
+            }
+            let scale = average_transform_scale(path.abs_transform());
+            let extent = self.viewbox_width.max(self.viewbox_height);
+            let width =
+                normalize_stroke_width(stroke.width().get(), scale, extent, &self.stroke_policy);
+            let opacity = stroke.opacity().get() * inherited_opacity;
+            let dash = stroke.dasharray().map(|values| {
+                values
+                    .iter()
+                    .map(|value| format_num(value * scale))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
+            (paint_str, width, opacity, dash)
+        });
+
+        self.color_roles.insert(primary_role.to_string());
+        self.paths_emitted += 1;
+
+        let _ = write!(
+            self.body,
+            "<path d=\"{}\" fill=\"{}\" data-color-role=\"{}\"",
+            path_data, fill_attr, primary_role
+        );
+        if fill_attr != "none" && (fill_opacity - 1.0).abs() > 0.002 {
+            let _ = write!(self.body, " fill-opacity=\"{}\"", format_num(fill_opacity));
+        }
+        if let Some(rule) = fill_rule {
+            let _ = write!(self.body, " fill-rule=\"{}\"", rule);
+        }
+        if let Some((paint_str, width, opacity, dash)) = stroke_attrs {
+            let _ = write!(
+                self.body,
+                " stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"",
+                paint_str,
+                format_num(width)
+            );
+            if (opacity - 1.0).abs() > 0.002 {
+                let _ = write!(self.body, " stroke-opacity=\"{}\"", format_num(opacity));
+            }
+            if let Some(dasharray) = dash {
+                let _ = write!(self.body, " stroke-dasharray=\"{}\"", dasharray);
+            }
+        }
+        self.body.push_str("/>");
+    }
+
+    fn emit_paint(&mut self, paint: &usvg::Paint, abs_transform: Transform) -> (String, &'static str) {
+        match paint {
+            usvg::Paint::Color(color) => {
+                let mapped = remap_solid_color(RgbColor::from_usvg(*color), self.palette);
+                (mapped.rgb.to_hex(), mapped.role)
+            }
+            usvg::Paint::LinearGradient(grad) => {
+                let id = self.next_gradient_id();
+                let (stops, role) = remap_gradient_stops(grad.stops(), self.palette);
+                let combined = abs_transform.pre_concat(grad.transform());
+                let spread = spread_method_str(grad.spread_method());
+                let _ = write!(
+                    self.defs,
+                    "<linearGradient id=\"{}\" gradientUnits=\"userSpaceOnUse\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" spreadMethod=\"{}\" gradientTransform=\"{}\">",
+                    id,
+                    format_num(grad.x1()),
+                    format_num(grad.y1()),
+                    format_num(grad.x2()),
+                    format_num(grad.y2()),
+                    spread,
+                    format_matrix(combined)
+                );
+                for stop in stops {
+                    write_stop(&mut self.defs, stop.offset, stop.rgb, stop.opacity);
+                }
+                self.defs.push_str("</linearGradient>");
+                self.gradients_remapped += 1;
+                (format!("url(#{})", id), role)
+            }
+            usvg::Paint::RadialGradient(grad) => {
+                let id = self.next_gradient_id();
+                let (stops, role) = remap_gradient_stops(grad.stops(), self.palette);
+                let combined = abs_transform.pre_concat(grad.transform());
+                let spread = spread_method_str(grad.spread_method());
+                let _ = write!(
+                    self.defs,
+                    "<radialGradient id=\"{}\" gradientUnits=\"userSpaceOnUse\" cx=\"{}\" cy=\"{}\" r=\"{}\" fx=\"{}\" fy=\"{}\" spreadMethod=\"{}\" gradientTransform=\"{}\">",
+                    id,
+                    format_num(grad.cx()),
+                    format_num(grad.cy()),
+                    format_num(grad.r().get()),
+                    format_num(grad.fx()),
+                    format_num(grad.fy()),
+                    spread,
+                    format_matrix(combined)
+                );
+                for stop in stops {
+                    write_stop(&mut self.defs, stop.offset, stop.rgb, stop.opacity);
+                }
+                self.defs.push_str("</radialGradient>");
+                self.gradients_remapped += 1;
+                (format!("url(#{})", id), role)
+            }
+            usvg::Paint::Pattern(_) => ("#888888".to_string(), "neutral"),
+        }
+    }
+
+    fn next_gradient_id(&mut self) -> String {
+        self.gradient_counter += 1;
+        format!("bfg_{}", self.gradient_counter)
+    }
+}
+
+fn write_stop(buffer: &mut String, offset: f32, rgb: RgbColor, opacity: f32) {
+    let _ = write!(
+        buffer,
+        "<stop offset=\"{}\" stop-color=\"{}\"",
+        format_num(offset),
+        rgb.to_hex()
+    );
+    if (opacity - 1.0).abs() > 0.002 {
+        let _ = write!(buffer, " stop-opacity=\"{}\"", format_num(opacity));
+    }
+    buffer.push_str("/>");
+}
+
+fn spread_method_str(method: usvg::SpreadMethod) -> &'static str {
+    match method {
+        usvg::SpreadMethod::Pad => "pad",
+        usvg::SpreadMethod::Reflect => "reflect",
+        usvg::SpreadMethod::Repeat => "repeat",
+    }
+}
+
+fn format_matrix(transform: Transform) -> String {
+    format!(
+        "matrix({} {} {} {} {} {})",
+        format_num(transform.sx),
+        format_num(transform.ky),
+        format_num(transform.kx),
+        format_num(transform.sy),
+        format_num(transform.tx),
+        format_num(transform.ty)
+    )
+}
+
+fn encode_path_data(path: &usvg::tiny_skia_path::Path) -> String {
+    let mut d = String::new();
+    for segment in path.segments() {
+        match segment {
+            PathSegment::MoveTo(p) => {
+                let _ = write!(d, "M{} {}", format_num(p.x), format_num(p.y));
+            }
+            PathSegment::LineTo(p) => {
+                let _ = write!(d, "L{} {}", format_num(p.x), format_num(p.y));
+            }
+            PathSegment::QuadTo(p1, p2) => {
+                let _ = write!(
+                    d,
+                    "Q{} {} {} {}",
+                    format_num(p1.x),
+                    format_num(p1.y),
+                    format_num(p2.x),
+                    format_num(p2.y)
+                );
+            }
+            PathSegment::CubicTo(p1, p2, p3) => {
+                let _ = write!(
+                    d,
+                    "C{} {} {} {} {} {}",
+                    format_num(p1.x),
+                    format_num(p1.y),
+                    format_num(p2.x),
+                    format_num(p2.y),
+                    format_num(p3.x),
+                    format_num(p3.y)
+                );
+            }
+            PathSegment::Close => d.push('Z'),
+        }
+    }
+    d
+}
+
+fn format_num(value: f32) -> String {
+    let rounded = (value * 1000.0).round() / 1000.0;
+    let normalized = if rounded == -0.0 { 0.0 } else { rounded };
+    let text = format!("{:.3}", normalized);
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn escape_xml(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
