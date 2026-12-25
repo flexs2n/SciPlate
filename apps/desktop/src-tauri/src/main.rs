@@ -2,7 +2,10 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use biofig_core::{
     AssetOrigin, BiofigDocument, BrandKitTheme, EmbeddedAsset, JournalPreset, LicensePolicy,
@@ -13,10 +16,11 @@ use biofig_io::{
     export_to_directory, restyle_document,
 };
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
 struct AppState {
     registry: Mutex<IconRegistry>,
+    watch_stop: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 #[tauri::command]
@@ -128,6 +132,48 @@ fn restyle_document_native(
     restyle_document(&document, preset, theme.as_ref()).map_err(|err| err.to_string())
 }
 
+#[tauri::command]
+fn watch_biofig(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    let mut guard = state.watch_stop.lock().map_err(|err| err.to_string())?;
+    if let Some(prev_stop) = guard.take() {
+        prev_stop.store(true, Ordering::SeqCst);
+    }
+
+    let stop_flag = Arc::new(AtomicBool::new(false));
+    *guard = Some(Arc::clone(&stop_flag));
+    let watch_path = PathBuf::from(path);
+
+    thread::spawn(move || {
+        let mut last_modified = fs::metadata(&watch_path).and_then(|m| m.modified()).ok();
+        while !stop_flag.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(450));
+            if let Ok(meta) = fs::metadata(&watch_path)
+                && let Ok(modified) = meta.modified()
+                && last_modified != Some(modified)
+            {
+                last_modified = Some(modified);
+                if let Ok(content) = fs::read_to_string(&watch_path) {
+                    let _ = app.emit("biofig-file-changed", content);
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn stop_watching_biofig(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = state.watch_stop.lock().map_err(|err| err.to_string())?;
+    if let Some(prev_stop) = guard.take() {
+        prev_stop.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
 fn initialize_starter_registry() -> IconRegistry {
     let registry = IconRegistry::open_in_memory().expect("in-memory sqlite registry");
     let candidate_paths = [
@@ -146,6 +192,7 @@ fn initialize_starter_registry() -> IconRegistry {
 fn main() {
     let state = AppState {
         registry: Mutex::new(initialize_starter_registry()),
+        watch_stop: Mutex::new(None),
     };
     tauri::Builder::default()
         .manage(state)
@@ -157,6 +204,8 @@ fn main() {
             import_local_svg,
             run_preflight_native,
             restyle_document_native,
+            watch_biofig,
+            stop_watching_biofig,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SciPlate");
