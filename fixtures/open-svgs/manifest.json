@@ -1,0 +1,182 @@
+[
+    {
+        "id":  "bioicon_01",
+        "name":  "emptycell 1",
+        "file":  "01_emptycell-1.svg",
+        "source":  "Bioicons (Cell_membrane)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Cell_membrane/Servier/emptycell-1.svg"
+    },
+    {
+        "id":  "bioicon_02",
+        "name":  "actine filament",
+        "file":  "02_actine-filament.svg",
+        "source":  "Bioicons (Intracellular_components)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Intracellular_components/Servier/actine-filament.svg"
+    },
+    {
+        "id":  "bioicon_03",
+        "name":  "adenosine ribbon",
+        "file":  "03_adenosine-ribbon.svg",
+        "source":  "Bioicons (Nucleic_acids)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Nucleic_acids/Servier/adenosine-ribbon.svg"
+    },
+    {
+        "id":  "bioicon_04",
+        "name":  "calciumsensing receptor",
+        "file":  "04_calciumsensing-receptor.svg",
+        "source":  "Bioicons (Receptors_channels)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Receptors_channels/Servier/calciumsensing-receptor.svg"
+    },
+    {
+        "id":  "bioicon_05",
+        "name":  "12 well plate",
+        "file":  "05_12-well-plate.svg",
+        "source":  "Bioicons (Microbiology)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Microbiology/Servier/12-well-plate.svg"
+    },
+    {
+        "id":  "bioicon_06",
+        "name":  "agitator",
+        "file":  "06_agitator.svg",
+        "source":  "Bioicons (Lab_apparatus)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Lab_apparatus/Servier/agitator.svg"
+    },
+    {
+        "id":  "bioicon_07",
+        "name":  "acidophil erythroblast 2",
+        "file":  "07_acidophil-erythroblast-2.svg",
+        "source":  "Bioicons (Blood_Immunology)",
+        "author":  "Servier",
+        "spdx":  "CC-BY-3.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-3.0/Blood_Immunology/Servier/acidophil-erythroblast-2.svg"
+    },
+    {
+        "id":  "bioicon_08",
+        "name":  "barrel stave",
+        "file":  "08_barrel_stave.svg",
+        "source":  "Bioicons (Cell_membrane)",
+        "author":  "El-Jayawant",
+        "spdx":  "CC-BY-4.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-4.0/Cell_membrane/El-Jayawant/barrel_stave.svg"
+    },
+    {
+        "id":  "bioicon_09",
+        "name":  "Protein colored",
+        "file":  "09_Protein_colored.svg",
+        "source":  "Bioicons (Intracellular_components)",
+        "author":  "DBCLS",
+        "spdx":  "CC-BY-4.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-4.0/Intracellular_components/DBCLS/Protein_colored.svg"
+    },
+    {
+        "id":  "bioicon_10",
+        "name":  "A DNA",
+        "file":  "10_A-DNA.svg",
+        "source":  "Bioicons (Nucleic_acids)",
+        "author":  "DBCLS",
+        "spdx":  "CC-BY-4.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-4.0/Nucleic_acids/DBCLS/A-DNA.svg"
+    },
+    {
+        "id":  "bioicon_11",
+        "name":  "Centrifuge",
+        "file":  "11_Centrifuge.svg",
+        "source":  "Bioicons (Microbiology)",
+        "author":  "Andi-Wilson",
+        "spdx":  "CC-BY-4.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-by-4.0/Microbiology/Andi-Wilson/Centrifuge.svg"
+    },
+    {
+        "id":  "bioicon_12",
+        "name":  "Phospholipid",
+        "file":  "12_Phospholipid.svg",
+        "source":  "Bioicons (Cell_membrane)",
+        "author":  "Cléber-Gomes",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Cell_membrane/Cl%C3%A9ber-Gomes/Phospholipid.svg"
+    },
+    {
+        "id":  "bioicon_13",
+        "name":  "histone complex",
+        "file":  "13_histone_complex.svg",
+        "source":  "Bioicons (Intracellular_components)",
+        "author":  "ASE",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Intracellular_components/ASE/histone_complex.svg"
+    },
+    {
+        "id":  "bioicon_14",
+        "name":  "plasmid 3",
+        "file":  "14_plasmid-3.svg",
+        "source":  "Bioicons (Nucleic_acids)",
+        "author":  "EmilyADaniel",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Nucleic_acids/EmilyADaniel/plasmid-3.svg"
+    },
+    {
+        "id":  "bioicon_15",
+        "name":  "flow cytometer cell sorter",
+        "file":  "15_flow-cytometer-cell-sorter.svg",
+        "source":  "Bioicons (Lab_apparatus)",
+        "author":  "Derek-Croote",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Lab_apparatus/Derek-Croote/flow-cytometer-cell-sorter.svg"
+    },
+    {
+        "id":  "bioicon_16",
+        "name":  "inverted microscope",
+        "file":  "16_inverted_microscope.svg",
+        "source":  "Bioicons (Microbiology)",
+        "author":  "Divakar-Badal",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Microbiology/Divakar-Badal/inverted_microscope.svg"
+    },
+    {
+        "id":  "bioicon_17",
+        "name":  "aortic dissection",
+        "file":  "17_aortic_dissection.svg",
+        "source":  "Bioicons (Human_physiology)",
+        "author":  "Kathryn Kananen",
+        "spdx":  "MIT",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/mit/Human_physiology/Kathryn_Kananen/aortic_dissection.svg"
+    },
+    {
+        "id":  "bioicon_18",
+        "name":  "alanine",
+        "file":  "18_alanine.svg",
+        "source":  "Bioicons (Amino-Acids)",
+        "author":  "B--Gideon-Bergheim",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Amino-Acids/B--Gideon-Bergheim/alanine.svg"
+    },
+    {
+        "id":  "bioicon_19",
+        "name":  "alanine chem",
+        "file":  "19_alanine_chem.svg",
+        "source":  "Bioicons (Amino-Acids)",
+        "author":  "B--Gideon-Bergheim",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Amino-Acids/B--Gideon-Bergheim/alanine_chem.svg"
+    },
+    {
+        "id":  "bioicon_20",
+        "name":  "alanine noH",
+        "file":  "20_alanine_noH.svg",
+        "source":  "Bioicons (Amino-Acids)",
+        "author":  "B--Gideon-Bergheim",
+        "spdx":  "CC0-1.0",
+        "url":  "https://github.com/duerrsimon/bioicons/blob/main/static/icons/cc-0/Amino-Acids/B--Gideon-Bergheim/alanine_noH.svg"
+    }
+]
