@@ -10,6 +10,7 @@ use tiff::tags::{ResolutionUnit, Tag};
 use tiny_skia::{Pixmap, Transform};
 
 use crate::error::IoError;
+use crate::pptx_export::export_pptx_bytes;
 use crate::svg_export::render_document_to_svg;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +20,7 @@ pub enum ExportFormat {
     Pdf,
     Png,
     Tiff,
+    Pptx,
 }
 
 impl ExportFormat {
@@ -28,6 +30,7 @@ impl ExportFormat {
             "pdf" => Some(Self::Pdf),
             "png" => Some(Self::Png),
             "tiff" | "tif" => Some(Self::Tiff),
+            "pptx" => Some(Self::Pptx),
             _ => None,
         }
     }
@@ -38,6 +41,7 @@ impl ExportFormat {
             Self::Pdf => "pdf",
             Self::Png => "png",
             Self::Tiff => "tiff",
+            Self::Pptx => "pptx",
         }
     }
 }
@@ -165,6 +169,10 @@ pub fn export_to_directory(
             ExportFormat::Tiff => {
                 let tiff = export_tiff_lzw_bytes(doc, artboard_id, options.dpi)?;
                 fs::write(&out_path, tiff)?;
+            }
+            ExportFormat::Pptx => {
+                let pptx = export_pptx_bytes(doc, options.dpi)?;
+                fs::write(&out_path, pptx)?;
             }
         }
         files.push(out_path);

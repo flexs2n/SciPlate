@@ -1,6 +1,7 @@
 pub mod error;
 pub mod export;
 pub mod mol3d_io;
+pub mod pptx_export;
 pub mod registry;
 pub mod restyle;
 
@@ -15,6 +16,7 @@ pub use mol3d_io::{
     alphafold_download_url, bake_mol3d_from_content, bake_mol3d_from_file, bake_mol3d_png_bytes,
     encode_base64, rcsb_download_url, write_cached_mol3d_png,
 };
+pub use pptx_export::export_pptx_bytes;
 pub use registry::{IconRecord, IconRegistry, compute_sha256};
 pub use restyle::restyle_document;
 
@@ -115,5 +117,53 @@ mod tests {
         let structure = biofig_mol3d::parse_pdb(&pdb, "GPCR").unwrap();
         let png = bake_mol3d_png_bytes(&structure, &config, 256).expect("bake 3d png");
         assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
+    #[test]
+    fn exports_valid_hybrid_ooxml_pptx_with_editable_text_tables_and_svg_artwork() {
+        use std::io::{Cursor, Read};
+
+        let deck = biofig_core::build_slide_deck_document(biofig_core::SlideAspectRatio::Widescreen16x9);
+        let pptx = export_pptx_bytes(&deck, 150).expect("pptx export");
+        assert!(pptx.starts_with(b"PK\x03\x04"));
+
+        let mut archive = zip::ZipArchive::new(Cursor::new(pptx)).expect("valid zip archive");
+        let mut slide1_xml = String::new();
+        archive
+            .by_name("ppt/slides/slide1.xml")
+            .unwrap()
+            .read_to_string(&mut slide1_xml)
+            .unwrap();
+        assert!(slide1_xml.contains("Allosteric GPCR Modulation"));
+        assert!(slide1_xml.contains("baseline=\"30000\""));
+
+        let mut slide2_xml = String::new();
+        archive
+            .by_name("ppt/slides/slide2.xml")
+            .unwrap()
+            .read_to_string(&mut slide2_xml)
+            .unwrap();
+        assert!(slide2_xml.contains("asvg:svgBlip"));
+        assert!(slide2_xml.contains("<p:cxnSp>"));
+
+        let mut slide3_xml = String::new();
+        archive
+            .by_name("ppt/slides/slide3.xml")
+            .unwrap()
+            .read_to_string(&mut slide3_xml)
+            .unwrap();
+        assert!(slide3_xml.contains("<a:tbl>"));
+        assert!(slide3_xml.contains("Vehicle Control"));
+
+        let mut notes1_xml = String::new();
+        archive
+            .by_name("ppt/notesSlides/notesSlide1.xml")
+            .unwrap()
+            .read_to_string(&mut notes1_xml)
+            .unwrap();
+        assert!(notes1_xml.contains("GPCR allosteric modulation"));
+
+        assert!(archive.by_name("ppt/media/artwork2.svg").is_ok());
+        assert!(archive.by_name("ppt/media/artwork2.png").is_ok());
     }
 }
