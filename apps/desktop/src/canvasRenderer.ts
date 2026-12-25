@@ -1,0 +1,876 @@
+import {
+  MM_PER_PT,
+  PX_PER_MM,
+  type AntibodyNode,
+  type BiofigDocument,
+  type CanvasFrame,
+  type ConnectorNode,
+  type CurvedTextNode,
+  type ExplodedBrushNode,
+  type IconNode,
+  type MembraneNode,
+  type ParametricBrushNode,
+  type PointMm,
+  type ProteinNode,
+  type RichTextNode,
+  type ShapeNode,
+  type StudioTool,
+  type TableNode,
+} from './types';
+
+export interface StudioRenderOptions {
+  zoom: number;
+  selectedIds: Set<string>;
+  showHandles: boolean;
+  tool: StudioTool;
+  hoverMm: PointMm | null;
+  iconImages: Map<string, HTMLImageElement>;
+}
+
+export function renderStudioDocument(
+  ctx: CanvasRenderingContext2D,
+  widthPx: number,
+  heightPx: number,
+  doc: BiofigDocument,
+  frame: CanvasFrame,
+  options: StudioRenderOptions
+): void {
+  const board = doc.artboards[0];
+  if (!board) {
+    return;
+  }
+
+  ctx.save();
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(0, 0, widthPx, heightPx);
+
+  const scale = PX_PER_MM * options.zoom;
+  const boardW = board.width_mm * scale;
+  const boardH = board.height_mm * scale;
+  const offsetX = Math.max(24, (widthPx - boardW) * 0.5);
+  const offsetY = Math.max(24, (heightPx - boardH) * 0.5);
+
+  ctx.translate(offsetX, offsetY);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = board.background_color;
+  ctx.fillRect(0, 0, boardW, boardH);
+  ctx.shadowBlur = 0;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, boardW, boardH);
+  ctx.clip();
+
+  drawArtboardGrid(ctx, board.width_mm, board.height_mm, scale);
+
+  ctx.scale(scale, scale);
+
+  for (const node of doc.nodes) {
+    switch (node.node_type) {
+      case 'membrane':
+        drawMembrane(ctx, node, frame);
+        break;
+      case 'parametric_brush':
+        drawParametricBrush(ctx, node, frame);
+        break;
+      case 'exploded_brush':
+        drawExplodedBrush(ctx, node);
+        break;
+      case 'shape':
+        drawShape(ctx, node);
+        break;
+      case 'icon':
+        drawIcon(ctx, node, options.iconImages);
+        break;
+      case 'protein':
+        drawProtein(ctx, node);
+        break;
+      case 'antibody':
+        drawAntibody(ctx, node, frame);
+        break;
+      case 'connector':
+        drawConnector(ctx, node, frame);
+        break;
+      case 'rich_text':
+        drawRichText(ctx, node);
+        break;
+      case 'curved_text':
+        drawCurvedText(ctx, node, frame);
+        break;
+      case 'table':
+        drawTable(ctx, node);
+        break;
+    }
+
+    if (options.selectedIds.has(node.id)) {
+      const rect = frame.bounds[node.id];
+      if (rect) {
+        ctx.save();
+        ctx.strokeStyle = '#0284C7';
+        ctx.lineWidth = 0.45;
+        ctx.setLineDash([1.4, 1.0]);
+        ctx.strokeRect(rect.x - 0.8, rect.y - 0.8, rect.width + 1.6, rect.height + 1.6);
+        ctx.restore();
+      }
+    }
+  }
+
+  if (options.showHandles) {
+    for (const node of doc.nodes) {
+      if (node.node_type === 'membrane') {
+        drawMembraneHandles(ctx, node);
+      }
+    }
+  }
+
+  if (options.tool === 'scissors' && options.hoverMm) {
+    drawReticle(ctx, options.hoverMm, '#DC2626', 2.6);
+  } else if (options.tool === 'eraser' && options.hoverMm) {
+    drawReticle(ctx, options.hoverMm, '#F59E0B', 2.2);
+  }
+
+  ctx.restore();
+  ctx.restore();
+}
+
+export function clientToArtboardMm(
+  clientX: number,
+  clientY: number,
+  canvasRect: DOMRect,
+  doc: BiofigDocument,
+  zoom: number
+): PointMm {
+  const board = doc.artboards[0];
+  const scale = PX_PER_MM * zoom;
+  const boardW = (board?.width_mm ?? 180) * scale;
+  const boardH = (board?.height_mm ?? 120) * scale;
+  const offsetX = Math.max(24, (canvasRect.width - boardW) * 0.5);
+  const offsetY = Math.max(24, (canvasRect.height - boardH) * 0.5);
+  return {
+    x: (clientX - canvasRect.left - offsetX) / scale,
+    y: (clientY - canvasRect.top - offsetY) / scale,
+  };
+}
+
+function drawArtboardGrid(
+  ctx: CanvasRenderingContext2D,
+  widthMm: number,
+  heightMm: number,
+  scale: number
+): void {
+  const wPx = widthMm * scale;
+  const hPx = heightMm * scale;
+  ctx.beginPath();
+  ctx.strokeStyle = '#F1F5F9';
+  ctx.lineWidth = 1;
+  for (let mm = 0; mm <= widthMm; mm += 5) {
+    const x = mm * scale;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, hPx);
+  }
+  for (let mm = 0; mm <= heightMm; mm += 5) {
+    const y = mm * scale;
+    ctx.moveTo(0, y);
+    ctx.lineTo(wPx, y);
+  }
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.strokeStyle = '#E2E8F0';
+  for (let mm = 0; mm <= widthMm; mm += 20) {
+    const x = mm * scale;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, hPx);
+  }
+  for (let mm = 0; mm <= heightMm; mm += 20) {
+    const y = mm * scale;
+    ctx.moveTo(0, y);
+    ctx.lineTo(wPx, y);
+  }
+  ctx.stroke();
+}
+
+function drawMembrane(
+  ctx: CanvasRenderingContext2D,
+  node: MembraneNode,
+  frame: CanvasFrame
+): void {
+  const pack = frame.bilayers[node.id];
+  if (!pack) {
+    return;
+  }
+
+  ctx.beginPath();
+  ctx.strokeStyle = node.style.tail_color;
+  ctx.lineWidth = 0.24;
+  ctx.lineCap = 'round';
+  for (let i = 0; i + 7 < pack.tails.length; i += 8) {
+    ctx.moveTo(pack.tails[i], pack.tails[i + 1]);
+    ctx.bezierCurveTo(
+      pack.tails[i + 2],
+      pack.tails[i + 3],
+      pack.tails[i + 4],
+      pack.tails[i + 5],
+      pack.tails[i + 6],
+      pack.tails[i + 7]
+    );
+  }
+  ctx.stroke();
+
+  drawHeads(ctx, pack.outer_heads, node.style.outer_head_color, node.style.head_stroke_color);
+  drawHeads(ctx, pack.inner_heads, node.style.inner_head_color, node.style.head_stroke_color);
+}
+
+function drawHeads(
+  ctx: CanvasRenderingContext2D,
+  heads: number[],
+  fill: string,
+  stroke: string
+): void {
+  if (heads.length === 0) {
+    return;
+  }
+  ctx.beginPath();
+  for (let i = 0; i + 2 < heads.length; i += 3) {
+    const x = heads[i];
+    const y = heads[i + 1];
+    const r = heads[i + 2];
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 0.22;
+  ctx.stroke();
+}
+
+function drawExplodedBrush(ctx: CanvasRenderingContext2D, node: ExplodedBrushNode): void {
+  for (const lipid of node.lipids) {
+    ctx.beginPath();
+    ctx.strokeStyle = lipid.tail_color;
+    ctx.lineWidth = 0.24;
+    const [a0, a1, a2, a3] = lipid.tail_left;
+    ctx.moveTo(a0.x, a0.y);
+    ctx.bezierCurveTo(a1.x, a1.y, a2.x, a2.y, a3.x, a3.y);
+    const [b0, b1, b2, b3] = lipid.tail_right;
+    ctx.moveTo(b0.x, b0.y);
+    ctx.bezierCurveTo(b1.x, b1.y, b2.x, b2.y, b3.x, b3.y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(lipid.head.x, lipid.head.y, lipid.radius, 0, Math.PI * 2);
+    ctx.fillStyle = lipid.head_color;
+    ctx.fill();
+    ctx.strokeStyle = lipid.stroke_color;
+    ctx.lineWidth = 0.22;
+    ctx.stroke();
+  }
+}
+
+function drawParametricBrush(
+  ctx: CanvasRenderingContext2D,
+  node: ParametricBrushNode,
+  frame: CanvasFrame
+): void {
+  const geom = frame.brushes[node.id] as
+    | {
+        geometry_kind: 'dna_helix';
+        strand_a: PointMm[];
+        strand_b: PointMm[];
+        rungs: Array<{ start: PointMm; end: PointMm; color: string }>;
+      }
+    | {
+        geometry_kind: 'beads';
+        backbone: PointMm[];
+        beads: Array<{ center: PointMm; radius_mm: number; fill_color: string }>;
+      }
+    | {
+        geometry_kind: 'vessel';
+        upper_wall: PointMm[];
+        lower_wall: PointMm[];
+        cells: Array<{
+          center: PointMm;
+          rotation_rad: number;
+          width_mm: number;
+          height_mm: number;
+        }>;
+      }
+    | {
+        geometry_kind: 'cells';
+        tiles: Array<{
+          center: PointMm;
+          rotation_rad: number;
+          width_mm: number;
+          height_mm: number;
+          nucleus_rx: number;
+          nucleus_ry: number;
+        }>;
+      }
+    | undefined;
+  if (!geom) {
+    return;
+  }
+
+  if (geom.geometry_kind === 'dna_helix') {
+    for (const rung of geom.rungs) {
+      ctx.beginPath();
+      ctx.strokeStyle = rung.color;
+      ctx.lineWidth = 0.42;
+      ctx.lineCap = 'round';
+      ctx.moveTo(rung.start.x, rung.start.y);
+      ctx.lineTo(rung.end.x, rung.end.y);
+      ctx.stroke();
+    }
+    strokePolyline(ctx, geom.strand_a, node.style.primary_color, 0.72);
+    strokePolyline(ctx, geom.strand_b, node.style.secondary_color, 0.72);
+  } else if (geom.geometry_kind === 'beads') {
+    strokePolyline(ctx, geom.backbone, node.style.stroke_color, 0.35);
+    for (const bead of geom.beads) {
+      ctx.beginPath();
+      ctx.arc(bead.center.x, bead.center.y, bead.radius_mm, 0, Math.PI * 2);
+      ctx.fillStyle = bead.fill_color;
+      ctx.fill();
+      ctx.strokeStyle = node.style.stroke_color;
+      ctx.lineWidth = 0.25;
+      ctx.stroke();
+    }
+  } else if (geom.geometry_kind === 'vessel') {
+    if (geom.upper_wall.length > 1 && geom.lower_wall.length > 1) {
+      ctx.beginPath();
+      geom.upper_wall.forEach((p, idx) =>
+        idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)
+      );
+      for (let i = geom.lower_wall.length - 1; i >= 0; i--) {
+        ctx.lineTo(geom.lower_wall[i].x, geom.lower_wall[i].y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = node.style.secondary_color;
+      ctx.fill();
+      strokePolyline(ctx, geom.upper_wall, node.style.primary_color, 0.7);
+      strokePolyline(ctx, geom.lower_wall, node.style.primary_color, 0.7);
+    }
+    for (const cell of geom.cells) {
+      ctx.save();
+      ctx.translate(cell.center.x, cell.center.y);
+      ctx.rotate(cell.rotation_rad);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, cell.width_mm * 0.5, cell.height_mm * 0.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = node.style.accent_color;
+      ctx.fill();
+      ctx.strokeStyle = node.style.stroke_color;
+      ctx.lineWidth = 0.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  } else if (geom.geometry_kind === 'cells') {
+    for (const tile of geom.tiles) {
+      ctx.save();
+      ctx.translate(tile.center.x, tile.center.y);
+      ctx.rotate(tile.rotation_rad);
+      ctx.beginPath();
+      ctx.roundRect(
+        -tile.width_mm * 0.5,
+        -tile.height_mm * 0.5,
+        tile.width_mm,
+        tile.height_mm,
+        1.4
+      );
+      ctx.fillStyle = node.style.primary_color;
+      ctx.fill();
+      ctx.strokeStyle = node.style.stroke_color;
+      ctx.lineWidth = 0.28;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.ellipse(0, -tile.height_mm * 0.1, tile.nucleus_rx, tile.nucleus_ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = node.style.secondary_color;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeNode): void {
+  const cx = shape.bounds.x + shape.bounds.width * 0.5;
+  const cy = shape.bounds.y + shape.bounds.height * 0.5;
+  ctx.save();
+  ctx.globalAlpha = shape.opacity;
+  ctx.translate(cx, cy);
+  ctx.rotate(shape.rotation_rad);
+  ctx.translate(-cx, -cy);
+
+  if (shape.eraser_strokes.length > 0) {
+    applyEvenOddEraserClip(ctx, shape.bounds, shape.eraser_strokes);
+  }
+
+  ctx.beginPath();
+  if (shape.kind === 'rectangle') {
+    ctx.rect(shape.bounds.x, shape.bounds.y, shape.bounds.width, shape.bounds.height);
+  } else if (shape.kind === 'rounded_box') {
+    ctx.roundRect(
+      shape.bounds.x,
+      shape.bounds.y,
+      shape.bounds.width,
+      shape.bounds.height,
+      shape.corner_radius_mm
+    );
+  } else {
+    ctx.ellipse(
+      cx,
+      cy,
+      shape.bounds.width * 0.5,
+      shape.bounds.height * 0.5,
+      0,
+      0,
+      Math.PI * 2
+    );
+  }
+  ctx.fillStyle = shape.fill_color;
+  ctx.fill();
+  ctx.strokeStyle = shape.stroke_color;
+  ctx.lineWidth = shape.stroke_width_mm;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawIcon(
+  ctx: CanvasRenderingContext2D,
+  icon: IconNode,
+  iconImages: Map<string, HTMLImageElement>
+): void {
+  const img = iconImages.get(icon.id);
+  ctx.save();
+  ctx.globalAlpha = icon.opacity;
+  ctx.translate(icon.position.x, icon.position.y);
+  ctx.rotate(icon.rotation_rad);
+
+  const localBounds = {
+    x: -icon.width_mm * 0.5,
+    y: -icon.height_mm * 0.5,
+    width: icon.width_mm,
+    height: icon.height_mm,
+  };
+  if (icon.eraser_strokes.length > 0) {
+    applyEvenOddEraserClip(ctx, localBounds, icon.eraser_strokes);
+  }
+
+  if (img && img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, localBounds.x, localBounds.y, icon.width_mm, icon.height_mm);
+  } else {
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(localBounds.x, localBounds.y, icon.width_mm, icon.height_mm);
+    ctx.strokeStyle = '#64748B';
+    ctx.lineWidth = 0.25;
+    ctx.strokeRect(localBounds.x, localBounds.y, icon.width_mm, icon.height_mm);
+  }
+  ctx.restore();
+}
+
+function drawProtein(ctx: CanvasRenderingContext2D, protein: ProteinNode): void {
+  ctx.save();
+  ctx.translate(protein.position.x, protein.position.y);
+  ctx.rotate(protein.rotation_rad);
+  const halfW = protein.width_mm * 0.5;
+  const halfH = protein.height_mm * 0.5;
+
+  if (protein.kind === 'gpcr') {
+    const helices = 5;
+    const barrelW = (halfW * 2) / (helices + 0.6);
+    const barrelH = halfH * 1.45;
+    for (let i = 0; i < helices; i++) {
+      const x = -halfW + barrelW * (i + 0.35);
+      ctx.beginPath();
+      ctx.roundRect(x, -barrelH * 0.5, barrelW * 0.88, barrelH, barrelW * 0.42);
+      ctx.fillStyle = i % 2 === 0 ? protein.fill_color : protein.accent_color;
+      ctx.fill();
+      ctx.strokeStyle = '#1D3557';
+      ctx.lineWidth = 0.28;
+      ctx.stroke();
+    }
+  } else if (protein.kind === 'ion_channel') {
+    const lobeW = halfW * 0.72;
+    ctx.beginPath();
+    ctx.roundRect(-halfW, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
+    ctx.fillStyle = protein.fill_color;
+    ctx.fill();
+    ctx.strokeStyle = '#1D3557';
+    ctx.lineWidth = 0.3;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.roundRect(halfW - lobeW, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
+    ctx.fillStyle = protein.accent_color;
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    for (const side of [-1, 1]) {
+      const x = side * halfW * 0.42;
+      ctx.beginPath();
+      ctx.roundRect(x - 0.85, -halfH * 0.65, 1.7, halfH * 1.3, 0.8);
+      ctx.fillStyle = protein.fill_color;
+      ctx.fill();
+      ctx.strokeStyle = '#1D3557';
+      ctx.lineWidth = 0.28;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x * 1.3, -halfH * 0.82, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = protein.accent_color;
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '600 2.3px "Liberation Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0F172A';
+  ctx.fillText(protein.label, protein.position.x, protein.position.y - protein.height_mm * 0.5 - 2.2);
+  ctx.restore();
+}
+
+function drawAntibody(
+  ctx: CanvasRenderingContext2D,
+  ab: AntibodyNode,
+  frame: CanvasFrame
+): void {
+  const geom = frame.antibodies[ab.id];
+  if (!geom) {
+    return;
+  }
+  ctx.save();
+  ctx.translate(ab.position.x, ab.position.y);
+  ctx.rotate(ab.rotation_rad);
+
+  for (const [p0, p1] of geom.hinge_bars) {
+    ctx.beginPath();
+    ctx.strokeStyle = ab.hinge_color;
+    ctx.lineWidth = 0.45;
+    ctx.moveTo(p0.x, p0.y);
+    ctx.lineTo(p1.x, p1.y);
+    ctx.stroke();
+  }
+
+  for (const cap of geom.capsules) {
+    ctx.save();
+    ctx.translate(cap.x, cap.y);
+    ctx.rotate(cap.angle_rad);
+    ctx.beginPath();
+    ctx.roundRect(-cap.width * 0.5, -cap.height * 0.5, cap.width, cap.height, cap.width * 0.45);
+    ctx.fillStyle = cap.color;
+    ctx.fill();
+    ctx.strokeStyle = ab.stroke_color;
+    ctx.lineWidth = 0.26;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (ab.conjugate && geom.conjugate_anchor) {
+    ctx.beginPath();
+    ctx.arc(geom.conjugate_anchor.x, geom.conjugate_anchor.y, 2.2 * ab.scale, 0, Math.PI * 2);
+    ctx.fillStyle = ab.conjugate.color;
+    ctx.fill();
+    ctx.strokeStyle = ab.stroke_color;
+    ctx.lineWidth = 0.25;
+    ctx.stroke();
+
+    ctx.font = '700 1.6px "Liberation Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(ab.conjugate.label, geom.conjugate_anchor.x, geom.conjugate_anchor.y + 0.55);
+  }
+  ctx.restore();
+}
+
+function drawConnector(
+  ctx: CanvasRenderingContext2D,
+  conn: ConnectorNode,
+  frame: CanvasFrame
+): void {
+  const routed = frame.connectors[conn.id];
+  if (!routed || routed.points.length < 2) {
+    return;
+  }
+  ctx.save();
+  ctx.beginPath();
+  if (routed.is_cubic && routed.points.length === 4) {
+    ctx.moveTo(routed.points[0].x, routed.points[0].y);
+    ctx.bezierCurveTo(
+      routed.points[1].x,
+      routed.points[1].y,
+      routed.points[2].x,
+      routed.points[2].y,
+      routed.points[3].x,
+      routed.points[3].y
+    );
+  } else {
+    routed.points.forEach((pt, idx) =>
+      idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)
+    );
+  }
+  ctx.strokeStyle = conn.style.stroke_color;
+  ctx.lineWidth = conn.style.stroke_width_mm;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (conn.style.dashed) {
+    ctx.setLineDash([1.8, 1.2]);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  drawArrowhead(ctx, routed.end, routed.end_dir, conn.style.end_arrow, conn.style.stroke_color);
+
+  if (conn.style.badge) {
+    const sym =
+      conn.style.badge.badge_kind === 'phosphorylation'
+        ? 'P'
+        : conn.style.badge.badge_kind === 'ubiquitination'
+          ? 'Ub'
+          : conn.style.badge.badge_kind === 'acetylation'
+            ? 'Ac'
+            : conn.style.badge.badge_kind === 'methylation'
+              ? 'Me'
+              : (conn.style.badge.text ?? '•');
+    ctx.beginPath();
+    ctx.arc(routed.midpoint.x, routed.midpoint.y, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#E9C46A';
+    ctx.fill();
+    ctx.strokeStyle = '#1D3557';
+    ctx.lineWidth = 0.28;
+    ctx.stroke();
+    ctx.font = '700 2.0px "Liberation Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(sym, routed.midpoint.x, routed.midpoint.y + 0.7);
+  }
+
+  if (conn.style.label) {
+    ctx.font = '500 2.1px "Liberation Sans", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#334155';
+    ctx.fillText(conn.style.label, routed.midpoint.x + 3.2, routed.midpoint.y + 0.7);
+  }
+  ctx.restore();
+}
+
+function drawArrowhead(
+  ctx: CanvasRenderingContext2D,
+  tip: PointMm,
+  dir: PointMm,
+  kind: string,
+  color: string
+): void {
+  const nx = -dir.y;
+  const ny = dir.x;
+  if (kind === 'activation_arrow') {
+    const bx = tip.x - dir.x * 2.6;
+    const by = tip.y - dir.y * 2.6;
+    ctx.beginPath();
+    ctx.moveTo(tip.x, tip.y);
+    ctx.lineTo(bx + nx * 1.15, by + ny * 1.15);
+    ctx.lineTo(bx - nx * 1.15, by - ny * 1.15);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  } else if (kind === 'inhibition_t_bar') {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.6;
+    ctx.moveTo(tip.x + nx * 1.8, tip.y + ny * 1.8);
+    ctx.lineTo(tip.x - nx * 1.8, tip.y - ny * 1.8);
+    ctx.stroke();
+  } else if (kind === 'circle_dot') {
+    ctx.beginPath();
+    ctx.arc(tip.x, tip.y, 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+}
+
+function drawRichText(ctx: CanvasRenderingContext2D, txt: RichTextNode): void {
+  const fontMm = txt.font_size_pt * MM_PER_PT;
+  let cursorX = txt.position.x;
+  const baseY = txt.position.y + fontMm;
+
+  ctx.save();
+  ctx.textAlign = 'left';
+  for (const span of txt.spans) {
+    const size = span.script === 'normal' ? fontMm : fontMm * 0.72;
+    const dy =
+      span.script === 'superscript'
+        ? -fontMm * 0.32
+        : span.script === 'subscript'
+          ? fontMm * 0.22
+          : 0;
+    const weight = span.bold ? '700' : '400';
+    const style = span.italic ? 'italic' : 'normal';
+    ctx.font = `${style} ${weight} ${size}px "${txt.font_family}", sans-serif`;
+    ctx.fillStyle = span.color ?? txt.default_color;
+    ctx.fillText(span.text, cursorX, baseY + dy);
+    cursorX += ctx.measureText(span.text).width;
+  }
+  ctx.restore();
+}
+
+function drawCurvedText(
+  ctx: CanvasRenderingContext2D,
+  ct: CurvedTextNode,
+  frame: CanvasFrame
+): void {
+  const glyphs = frame.curved_glyphs[ct.id];
+  if (!glyphs) {
+    return;
+  }
+  const fontMm = ct.font_size_pt * MM_PER_PT;
+  ctx.save();
+  ctx.font = `600 ${fontMm}px "${ct.font_family}", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = ct.color;
+  for (const glyph of glyphs) {
+    ctx.save();
+    ctx.translate(glyph.position.x, glyph.position.y);
+    ctx.rotate(glyph.rotation_rad);
+    ctx.fillText(glyph.ch, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawTable(ctx: CanvasRenderingContext2D, table: TableNode): void {
+  const fontMm = table.font_size_pt * MM_PER_PT;
+  ctx.save();
+  for (const cell of table.cells) {
+    let x = table.position.x;
+    for (let c = 0; c < cell.col; c++) {
+      x += table.col_widths_mm[c] ?? 0;
+    }
+    let y = table.position.y;
+    for (let r = 0; r < cell.row; r++) {
+      y += table.row_heights_mm[r] ?? 0;
+    }
+    let w = 0;
+    for (let c = cell.col; c < cell.col + Math.max(1, cell.col_span); c++) {
+      w += table.col_widths_mm[c] ?? 0;
+    }
+    let h = 0;
+    for (let r = cell.row; r < cell.row + Math.max(1, cell.row_span); r++) {
+      h += table.row_heights_mm[r] ?? 0;
+    }
+
+    ctx.fillStyle = cell.background_color ?? '#FFFFFF';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = table.border_color;
+    ctx.lineWidth = 0.22;
+    ctx.strokeRect(x, y, w, h);
+
+    ctx.font = `${cell.bold ? '700' : '400'} ${fontMm}px "${table.font_family}", sans-serif`;
+    ctx.fillStyle = table.text_color;
+    ctx.textAlign = cell.align;
+    const tx =
+      cell.align === 'left'
+        ? x + 1.5
+        : cell.align === 'right'
+          ? x + w - 1.5
+          : x + w * 0.5;
+    ctx.fillText(cell.text, tx, y + h * 0.5 + fontMm * 0.35);
+  }
+  ctx.restore();
+}
+
+function drawMembraneHandles(ctx: CanvasRenderingContext2D, membrane: MembraneNode): void {
+  ctx.save();
+  ctx.strokeStyle = '#0EA5E9';
+  ctx.lineWidth = 0.24;
+  ctx.setLineDash([1.2, 0.9]);
+  ctx.beginPath();
+  for (const seg of membrane.path.segments) {
+    ctx.moveTo(seg.p0.x, seg.p0.y);
+    ctx.bezierCurveTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (const seg of membrane.path.segments) {
+    ctx.beginPath();
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 0.2;
+    ctx.moveTo(seg.p0.x, seg.p0.y);
+    ctx.lineTo(seg.p1.x, seg.p1.y);
+    ctx.moveTo(seg.p3.x, seg.p3.y);
+    ctx.lineTo(seg.p2.x, seg.p2.y);
+    ctx.stroke();
+
+    drawHandle(ctx, seg.p1, '#FFFFFF', '#0284C7', 1.0);
+    drawHandle(ctx, seg.p2, '#FFFFFF', '#0284C7', 1.0);
+    drawHandle(ctx, seg.p0, '#0284C7', '#FFFFFF', 1.3);
+    drawHandle(ctx, seg.p3, '#0284C7', '#FFFFFF', 1.3);
+  }
+  ctx.restore();
+}
+
+function drawHandle(
+  ctx: CanvasRenderingContext2D,
+  pt: PointMm,
+  fill: string,
+  stroke: string,
+  r: number
+): void {
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 0.28;
+  ctx.stroke();
+}
+
+function drawReticle(
+  ctx: CanvasRenderingContext2D,
+  pt: PointMm,
+  color: string,
+  r: number
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 0.35;
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function strokePolyline(
+  ctx: CanvasRenderingContext2D,
+  pts: PointMm[],
+  color: string,
+  width: number
+): void {
+  if (pts.length < 2) {
+    return;
+  }
+  ctx.beginPath();
+  pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+function applyEvenOddEraserClip(
+  ctx: CanvasRenderingContext2D,
+  bounds: { x: number; y: number; width: number; height: number },
+  strokes: Array<{ radius_mm: number; points: PointMm[] }>
+): void {
+  const path = new Path2D();
+  path.rect(bounds.x - 1, bounds.y - 1, bounds.width + 2, bounds.height + 2);
+  for (const stroke of strokes) {
+    for (const pt of stroke.points) {
+      path.moveTo(pt.x + stroke.radius_mm, pt.y);
+      path.arc(pt.x, pt.y, stroke.radius_mm, 0, Math.PI * 2);
+    }
+  }
+  ctx.clip(path, 'evenodd');
+}

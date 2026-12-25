@@ -8,4 +8,5 @@ node_modules/
 dist/
 *.tsbuildinfo
 apps/spike-canvas/src/wasm/
+apps/desktop/src/wasm/
 reports/
