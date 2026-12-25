@@ -1,14 +1,48 @@
+pub mod antibody;
 pub mod bilayer;
+pub mod brushes;
+pub mod command;
+pub mod connector;
 pub mod curve;
+pub mod preflight;
+pub mod schema;
+pub mod subicon;
+pub mod text_table;
 pub mod units;
 
+pub use antibody::{AntibodyCapsule, AntibodyConjugate, AntibodyGeometry, AntibodyNode, ConjugateKind};
 pub use bilayer::{
     BilayerGeometry, BilayerStyle, ExclusionInterval, ExplodedLipid, Leaflet, LipidInstance,
     MembraneNode, MembraneRenderPack, ProteinKind, SceneRenderPack, SceneState, SnapConfig,
     TransmembraneProtein, generate_bilayer, merge_exclusion_intervals,
 };
+pub use brushes::{
+    BeadElement, BrushGeometry, BrushKind, CellTile, HelixRung, ParametricBrushNode,
+    ParametricBrushStyle, generate_brush_geometry,
+};
+pub use command::{EditorCommand, EditorSession, default_v1_showcase_document};
+pub use connector::{
+    AnchorPort, ArrowheadKind, ConnectorEndpoint, ConnectorNode, ConnectorStyle, PtmBadge,
+    RoutedConnector, RoutingMode, port_position_and_normal, route_connector,
+};
 pub use curve::{ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample};
-pub use units::{PX_PER_MM, PointMm, Vec2Mm};
+pub use preflight::{
+    AttributionEntry, AttributionLedger, DiagnosticCategory, DiagnosticSeverity,
+    PreflightDiagnostic, PreflightReport, generate_attribution_ledger, run_preflight,
+};
+pub use schema::{
+    Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
+    DocumentMode, EmbeddedAsset, ExplodedBrushNode, LicensePolicy, SCHEMA_VERSION, SceneNode,
+    ShapeNode,
+};
+pub use subicon::{
+    EraserStroke, IconNode, SubIconOverride, apply_subicon_overrides, build_even_odd_clip_path_d,
+};
+pub use text_table::{
+    CurvedTextNode, PlacedGlyph, RichTextNode, SCIENTIFIC_SYMBOLS, ScriptPosition, TableCell,
+    TableNode, TextAlign, TextSpan,
+};
+pub use units::{JournalPreset, JournalSpec, MM_PER_PT, PX_PER_MM, PointMm, RectMm, Vec2Mm, round_mm};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -158,5 +192,158 @@ mod tests {
                 .iter()
                 .all(|protein| protein.snapped_membrane_id.is_none())
         );
+    }
+
+    #[test]
+    fn generates_dna_helix_and_other_brushes() {
+        let path = BezierPath {
+            segments: vec![CubicSegment::new(
+                PointMm::new(0.0, 20.0),
+                PointMm::new(20.0, 10.0),
+                PointMm::new(40.0, 30.0),
+                PointMm::new(60.0, 20.0),
+            )],
+            closed: false,
+        };
+        for kind in [
+            BrushKind::DnaDoubleHelix,
+            BrushKind::RnaPolypeptide,
+            BrushKind::BloodVessel,
+            BrushKind::CellLayer,
+        ] {
+            let node = ParametricBrushNode {
+                id: "b1".to_string(),
+                name: "Brush".to_string(),
+                kind,
+                path: path.clone(),
+                style: ParametricBrushStyle::for_kind(kind),
+            };
+            let geom = generate_brush_geometry(&node);
+            match geom {
+                BrushGeometry::DnaHelix {
+                    strand_a,
+                    strand_b,
+                    rungs,
+                } => {
+                    assert!(strand_a.len() > 20);
+                    assert_eq!(strand_a.len(), strand_b.len());
+                    assert!(!rungs.is_empty());
+                }
+                BrushGeometry::Beads { backbone, beads } => {
+                    assert!(!backbone.is_empty());
+                    assert!(beads.len() >= 10);
+                }
+                BrushGeometry::Vessel {
+                    upper_wall,
+                    lower_wall,
+                    cells,
+                } => {
+                    assert_eq!(upper_wall.len(), lower_wall.len());
+                    assert!(!cells.is_empty());
+                }
+                BrushGeometry::Cells { tiles } => {
+                    assert!(tiles.len() >= 5);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn routes_smart_connectors_with_end_padding_and_reroutes_on_move() {
+        let mut session = EditorSession::showcase();
+        let conn = match session.document.find_node("conn_gpcr_kinase").unwrap() {
+            SceneNode::Connector(c) => c.clone(),
+            _ => panic!("expected connector"),
+        };
+        let first = route_connector(&conn, &session.document).unwrap();
+        assert!(first.is_cubic);
+
+        session.execute(EditorCommand::TranslateNodes {
+            node_ids: vec!["kinase_box".to_string()],
+            dx_mm: 15.0,
+            dy_mm: 8.0,
+        });
+        let moved = route_connector(&conn, &session.document).unwrap();
+        assert!((moved.end.x - first.end.x - 15.0).abs() < 0.01);
+        assert!((moved.end.y - first.end.y - 8.0).abs() < 0.01);
+
+        assert!(session.undo());
+        let restored = route_connector(&conn, &session.document).unwrap();
+        assert!((restored.end.x - first.end.x).abs() < 0.01);
+    }
+
+    #[test]
+    fn enforces_spdx_firewall_and_generates_adapted_attribution() {
+        let mut doc = BiofigDocument::new("License Test", JournalPreset::NatureSingleCol);
+        doc.register_asset(EmbeddedAsset {
+            id: "servier_01".to_string(),
+            name: "Receptor".to_string(),
+            source: "Bioicons".to_string(),
+            author: "Servier".to_string(),
+            spdx: Some("CC-BY-4.0".to_string()),
+            doi: Some("10.5281/zenodo.12345".to_string()),
+            url: Some("https://example.org/receptor.svg".to_string()),
+            sha256: "abc".to_string(),
+            origin: AssetOrigin::Registry,
+            modified_by_normalizer: true,
+            svg_inline: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"></svg>"
+                .to_string(),
+        });
+        doc.add_node(
+            "board_1",
+            SceneNode::Icon(IconNode::new(
+                "i1",
+                "Receptor",
+                "servier_01",
+                PointMm::new(20.0, 20.0),
+                12.0,
+                12.0,
+            )),
+        );
+
+        let safe_report = run_preflight(&doc);
+        assert!(safe_report.passed);
+        assert!(safe_report.attribution.plain_text.contains("Adapted from"));
+        assert!(safe_report.attribution.bibtex.contains("@misc{servier_01"));
+
+        doc.meta.license_policy = LicensePolicy::Cc0Only;
+        let blocked = run_preflight(&doc);
+        assert!(!blocked.passed);
+        assert_eq!(blocked.error_count, 1);
+    }
+
+    #[test]
+    fn applies_subicon_role_override_and_builds_even_odd_clip_path() {
+        let svg = "<svg><path d=\"M0 0L10 10\" fill=\"#2a9d8f\" data-color-role=\"teal\"/></svg>";
+        let mut roles = std::collections::BTreeMap::new();
+        roles.insert(
+            "teal".to_string(),
+            SubIconOverride {
+                fill_color: Some("#e76f51".to_string()),
+                ..SubIconOverride::default()
+            },
+        );
+        let rewritten = apply_subicon_overrides(svg, &std::collections::BTreeMap::new(), &roles);
+        assert!(rewritten.contains("fill=\"#e76f51\""));
+
+        let clip_d = build_even_odd_clip_path_d(
+            RectMm::new(0.0, 0.0, 20.0, 20.0),
+            &[EraserStroke {
+                id: "e1".to_string(),
+                radius_mm: 2.0,
+                points: vec![PointMm::new(10.0, 10.0)],
+            }],
+        );
+        assert!(clip_d.starts_with("M0.000 0.000H20.000V20.000H0.000Z"));
+        assert!(clip_d.contains("A2.000 2.000"));
+    }
+
+    #[test]
+    fn canonical_json_is_deterministic_and_roundtrips() {
+        let doc = default_v1_showcase_document();
+        let json_a = doc.to_canonical_json().unwrap();
+        let parsed = BiofigDocument::from_json(&json_a).unwrap();
+        let json_b = parsed.to_canonical_json().unwrap();
+        assert_eq!(json_a, json_b);
     }
 }
