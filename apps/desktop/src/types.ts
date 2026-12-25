@@ -120,6 +120,30 @@ export interface IconNode {
   eraser_strokes: EraserStroke[];
 }
 
+export interface Mol3dNode {
+  node_type: 'mol3d';
+  id: string;
+  label: string;
+  source:
+    | { source_kind: 'rcsb_pdb'; pdb_id: string }
+    | { source_kind: 'alpha_fold'; uniprot_id: string }
+    | { source_kind: 'local_file'; path: string; format: string }
+    | { source_kind: 'inline_structure'; format: string; content: string };
+  position: PointMm;
+  width_mm: number;
+  height_mm: number;
+  rotation_rad: number;
+  camera_quaternion: [number, number, number, number];
+  zoom: number;
+  representation: 'cartoon' | 'surface' | 'ball_and_stick';
+  show_ligands: boolean;
+  cel_outline_px: number;
+  outline_color: string;
+  chain_palette: string[];
+  structure_sha256: string;
+  cached_svg: string;
+}
+
 export interface ConnectorNode {
   node_type: 'connector';
   id: string;
@@ -252,6 +276,7 @@ export type SceneNode =
   | ParametricBrushNode
   | ProteinNode
   | IconNode
+  | Mol3dNode
   | ConnectorNode
   | AntibodyNode
   | RichTextNode
@@ -307,6 +332,26 @@ export interface JournalSpec {
   default_height_mm: number;
   min_font_pt: number;
   palette_slug: string;
+}
+
+export interface TemplateInfo {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  journal_preset: string;
+}
+
+export interface BrandKitTheme {
+  name: string;
+  palette_slug: string;
+  primary_color: string;
+  secondary_color: string;
+  accent_color: string;
+  stroke_color: string;
+  font_family: string;
+  primary_stroke_mm: number;
+  detail_stroke_mm: number;
 }
 
 export interface PreflightReport {

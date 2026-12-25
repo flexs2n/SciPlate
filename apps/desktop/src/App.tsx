@@ -2,30 +2,37 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import initWasm, {
   WasmBiofigEditor,
   journal_presets,
+  list_brand_kits,
+  list_templates,
   normalize_svg_to_palette,
   scientific_symbols,
 } from './wasm/biofig_wasm';
+import { Mol3dStudioModal, type Mol3dBakeRequest } from './Mol3dStudioModal';
 import { clientToArtboardMm, renderStudioDocument } from './canvasRenderer';
 import { findNearestMembrane, hitTestControlHandle, hitTestNode, type ControlHandleHit } from './hitTest';
 import {
   exportNativeFigure,
   isTauriRuntime,
   searchNativeIcons,
+  subscribeLiveFileReload,
 } from './tauriBridge';
 import type {
   BiofigDocument,
+  BrandKitTheme,
   CanvasFrame,
   IconNode,
   IconRecord,
   JournalSpec,
   LicensePolicy,
+  Mol3dNode,
   PointMm,
   PreflightReport,
   SceneNode,
   StudioTool,
+  TemplateInfo,
 } from './types';
 
-type LeftTab = 'tools' | 'icons' | 'symbols';
+type LeftTab = 'tools' | 'icons' | 'templates' | 'symbols';
 type RightTab = 'inspector' | 'preflight';
 type CreditTab = 'plain' | 'markdown' | 'bibtex';
 
@@ -50,7 +57,11 @@ export function App() {
   const [doc, setDoc] = useState<BiofigDocument | null>(null);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
   const [presets, setPresets] = useState<JournalSpec[]>([]);
+  const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+  const [brandKits, setBrandKits] = useState<BrandKitTheme[]>([]);
   const [symbols, setSymbols] = useState<Array<[string, string]>>([]);
+  const [molModalOpen, setMolModalOpen] = useState(false);
+  const [editingMolNode, setEditingMolNode] = useState<Mol3dNode | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
@@ -73,6 +84,18 @@ export function App() {
       return;
     }
     for (const node of document.nodes) {
+      if (node.node_type === 'mol3d') {
+        const fp = `mol3d:${node.cached_svg.length}:${node.camera_quaternion.join(',')}:${node.representation}`;
+        if (iconFingerprintsRef.current.get(node.id) === fp) {
+          continue;
+        }
+        iconFingerprintsRef.current.set(node.id, fp);
+        const img = new Image();
+        img.onload = onLoaded;
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(node.cached_svg)}`;
+        iconImagesRef.current.set(node.id, img);
+        continue;
+      }
       if (node.node_type !== 'icon') {
         continue;
       }
@@ -179,6 +202,8 @@ export function App() {
       }
       editorRef.current = new WasmBiofigEditor();
       setPresets(journal_presets() as JournalSpec[]);
+      setTemplates(list_templates() as TemplateInfo[]);
+      setBrandKits(list_brand_kits() as BrandKitTheme[]);
       setSymbols(scientific_symbols() as Array<[string, string]>);
       setReady(true);
     });
@@ -197,6 +222,31 @@ export function App() {
     const onResize = () => refreshView();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, [ready, refreshView]);
+
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    let unlisten: (() => void) | null = null;
+    subscribeLiveFileReload((rawJson) => {
+      const editor = editorRef.current;
+      if (!editor) {
+        return;
+      }
+      try {
+        editor.load_json(rawJson);
+        setStatusMessage('Live-reloaded .biofig from external MCP / disk update');
+        refreshView();
+      } catch (err) {
+        setStatusMessage(`Reload failed: ${String(err)}`);
+      }
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
   }, [ready, refreshView]);
 
   useEffect(() => {
@@ -633,6 +683,54 @@ export function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleBakeMol3d = (req: Mol3dBakeRequest) => {
+    const editor = editorRef.current;
+    if (!editor || !doc) {
+      return;
+    }
+    const existing = doc.nodes.find((n) => n.id === req.id);
+    const pos =
+      existing && existing.node_type === 'mol3d'
+        ? existing.position
+        : {
+            x: (doc.artboards[0]?.width_mm ?? 180) * 0.72,
+            y: (doc.artboards[0]?.height_mm ?? 120) * 0.32,
+          };
+    editor.upsert_mol3d_node({
+      id: req.id,
+      label: req.label,
+      format: req.format,
+      content: req.content,
+      x_mm: pos.x,
+      y_mm: pos.y,
+      size_mm: existing && existing.node_type === 'mol3d' ? existing.width_mm : 32,
+      representation: req.representation,
+      show_ligands: req.show_ligands,
+      camera_quaternion: req.camera_quaternion,
+    });
+    setMolModalOpen(false);
+    setEditingMolNode(null);
+    setSelectedIds([req.id]);
+    setStatusMessage(`Baked 3D structure "${req.label}" (${req.representation})`);
+    refreshView(tool, [req.id]);
+  };
+
+  const handleCanvasDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const editor = editorRef.current;
+    if (!editor || !doc) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, zoom);
+    const frame = editor.build_canvas_frame() as CanvasFrame;
+    const hitId = hitTestNode(doc, frame, pt);
+    const node = doc.nodes.find((n) => n.id === hitId);
+    if (node && node.node_type === 'mol3d') {
+      setEditingMolNode(node);
+      setMolModalOpen(true);
+    }
+  };
+
   const handleExportSvg = () => {
     const editor = editorRef.current;
     if (!editor) {
@@ -829,6 +927,16 @@ export function App() {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setEditingMolNode(null);
+              setMolModalOpen(true);
+            }}
+            className="rounded border border-violet-500/40 bg-violet-500/20 px-2.5 py-1 font-medium text-violet-200 hover:bg-violet-500/30"
+          >
+            3D PDB Studio
+          </button>
+          <button
+            type="button"
             onClick={handleSaveBiofig}
             className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 hover:bg-slate-700"
           >
@@ -868,13 +976,13 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900 text-xs">
-          <div className="grid grid-cols-3 border-b border-slate-800">
-            {(['tools', 'icons', 'symbols'] as LeftTab[]).map((tab) => (
+          <div className="grid grid-cols-4 border-b border-slate-800">
+            {(['tools', 'icons', 'templates', 'symbols'] as LeftTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setLeftTab(tab)}
-                className={`py-2 font-semibold uppercase tracking-wide ${
+                className={`py-2 text-[10px] font-semibold uppercase tracking-wide ${
                   leftTab === tab
                     ? 'border-b-2 border-sky-400 text-sky-300'
                     : 'text-slate-400 hover:text-slate-200'
@@ -975,6 +1083,64 @@ export function App() {
               </div>
             )}
 
+            {leftTab === 'templates' && (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <div className="font-semibold uppercase tracking-wider text-slate-400">
+                    Open Pathway Templates
+                  </div>
+                  {templates.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => {
+                        editorRef.current?.load_template(tpl.id);
+                        setSelectedIds([]);
+                        setStatusMessage(`Loaded template: ${tpl.name}`);
+                        refreshView(tool, []);
+                      }}
+                      className="w-full rounded border border-slate-800 bg-slate-800/70 p-2 text-left hover:border-sky-500/50 hover:bg-slate-800"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-100">{tpl.name}</span>
+                        <span className="text-[10px] text-sky-300">{tpl.category}</span>
+                      </div>
+                      <p className="mt-1 text-[10px] text-slate-400">{tpl.description}</p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1.5 border-t border-slate-800 pt-3">
+                  <div className="font-semibold uppercase tracking-wider text-slate-400">
+                    Brand Kits (.biofig-theme.json)
+                  </div>
+                  {brandKits.map((kit) => (
+                    <button
+                      key={kit.name}
+                      type="button"
+                      onClick={() => {
+                        editorRef.current?.apply_brand_kit(kit);
+                        setStatusMessage(`Applied Brand Kit: ${kit.name}`);
+                        refreshView();
+                      }}
+                      className="flex w-full items-center justify-between rounded border border-slate-800 bg-slate-800/70 px-2.5 py-2 hover:border-teal-500/50"
+                    >
+                      <span className="font-medium text-slate-100">{kit.name}</span>
+                      <span className="flex gap-1">
+                        {[kit.primary_color, kit.secondary_color, kit.accent_color].map((hex) => (
+                          <span
+                            key={hex}
+                            className="h-3.5 w-3.5 rounded-full border border-slate-600"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {leftTab === 'symbols' && (
               <div className="grid grid-cols-4 gap-1.5">
                 {symbols.map(([name, glyph]) => (
@@ -1003,6 +1169,7 @@ export function App() {
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
+            onDoubleClick={handleCanvasDoubleClick}
             className="h-full w-full touch-none"
           />
           {!ready && (
@@ -1303,6 +1470,17 @@ export function App() {
             : ''}
         </span>
       </footer>
+
+      {molModalOpen && (
+        <Mol3dStudioModal
+          initialNode={editingMolNode}
+          onClose={() => {
+            setMolModalOpen(false);
+            setEditingMolNode(null);
+          }}
+          onBake={handleBakeMol3d}
+        />
+      )}
     </div>
   );
 }

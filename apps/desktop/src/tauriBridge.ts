@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { BiofigDocument, EmbeddedAsset, IconRecord, LicensePolicy } from './types';
 
 declare global {
@@ -71,6 +72,17 @@ export async function importNativeLocalSvg(
     name,
     rawSvg,
     paletteSlug,
+  });
+}
+
+export async function subscribeLiveFileReload(
+  onDocumentReload: (json: string) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return listen<string>('biofig-file-changed', (event) => {
+    onDocumentReload(event.payload);
   });
 }
 

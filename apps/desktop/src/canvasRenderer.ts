@@ -9,6 +9,7 @@ import {
   type ExplodedBrushNode,
   type IconNode,
   type MembraneNode,
+  type Mol3dNode,
   type ParametricBrushNode,
   type PointMm,
   type ProteinNode,
@@ -82,6 +83,9 @@ export function renderStudioDocument(
         break;
       case 'icon':
         drawIcon(ctx, node, options.iconImages);
+        break;
+      case 'mol3d':
+        drawMol3d(ctx, node, options.iconImages);
         break;
       case 'protein':
         drawProtein(ctx, node);
@@ -465,6 +469,31 @@ function drawIcon(
     ctx.lineWidth = 0.25;
     ctx.strokeRect(localBounds.x, localBounds.y, icon.width_mm, icon.height_mm);
   }
+  ctx.restore();
+}
+
+function drawMol3d(
+  ctx: CanvasRenderingContext2D,
+  mol: Mol3dNode,
+  iconImages: Map<string, HTMLImageElement>
+): void {
+  const img = iconImages.get(mol.id);
+  ctx.save();
+  ctx.translate(mol.position.x, mol.position.y);
+  ctx.rotate(mol.rotation_rad);
+  if (img && img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(img, -mol.width_mm * 0.5, -mol.height_mm * 0.5, mol.width_mm, mol.height_mm);
+  } else {
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillRect(-mol.width_mm * 0.5, -mol.height_mm * 0.5, mol.width_mm, mol.height_mm);
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '600 2.2px "Liberation Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0F172A';
+  ctx.fillText(mol.label, mol.position.x, mol.position.y + mol.height_mm * 0.5 + 2.8);
   ctx.restore();
 }
 
