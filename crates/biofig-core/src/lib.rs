@@ -4,10 +4,12 @@ pub mod brushes;
 pub mod command;
 pub mod connector;
 pub mod curve;
+pub mod mol3d;
 pub mod preflight;
 pub mod schema;
 pub mod subicon;
 pub mod svg_export;
+pub mod templates;
 pub mod text_table;
 pub mod units;
 
@@ -27,6 +29,7 @@ pub use connector::{
     RoutedConnector, RoutingMode, port_position_and_normal, route_connector,
 };
 pub use curve::{ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample};
+pub use mol3d::{Mol3dNode, Mol3dSource};
 pub use preflight::{
     AttributionEntry, AttributionLedger, DiagnosticCategory, DiagnosticSeverity,
     PreflightDiagnostic, PreflightReport, generate_attribution_ledger, run_preflight,
@@ -40,6 +43,9 @@ pub use subicon::{
     EraserStroke, IconNode, SubIconOverride, apply_subicon_overrides, build_even_odd_clip_path_d,
 };
 pub use svg_export::render_document_to_svg;
+pub use templates::{
+    TemplateInfo, build_pathway_template, builtin_brand_kits, list_pathway_templates,
+};
 pub use text_table::{
     CurvedTextNode, PlacedGlyph, RichTextNode, SCIENTIFIC_SYMBOLS, ScriptPosition, TableCell,
     TableNode, TextAlign, TextSpan,
@@ -347,5 +353,18 @@ mod tests {
         let parsed = BiofigDocument::from_json(&json_a).unwrap();
         let json_b = parsed.to_canonical_json().unwrap();
         assert_eq!(json_a, json_b);
+    }
+
+    #[test]
+    fn builds_all_curated_pathway_templates_and_mol3d_svg() {
+        let templates = list_pathway_templates();
+        assert_eq!(templates.len(), 4);
+        for info in templates {
+            let doc = build_pathway_template(&info.id).expect("template builds");
+            let svg = render_document_to_svg(&doc, None);
+            assert!(svg.starts_with("<svg "));
+            assert!(run_preflight(&doc).passed);
+        }
+        assert!(builtin_brand_kits().len() >= 4);
     }
 }

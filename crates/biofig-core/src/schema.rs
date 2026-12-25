@@ -7,6 +7,7 @@ use crate::antibody::AntibodyNode;
 use crate::bilayer::{BilayerStyle, ExplodedLipid, MembraneNode, TransmembraneProtein};
 use crate::brushes::ParametricBrushNode;
 use crate::connector::ConnectorNode;
+use crate::mol3d::Mol3dNode;
 use crate::subicon::{EraserStroke, IconNode};
 use crate::text_table::{CurvedTextNode, RichTextNode, TableNode};
 use crate::units::{JournalPreset, PointMm, RectMm};
@@ -150,6 +151,7 @@ pub enum SceneNode {
     ParametricBrush(ParametricBrushNode),
     Protein(TransmembraneProtein),
     Icon(IconNode),
+    Mol3d(Mol3dNode),
     Connector(ConnectorNode),
     Antibody(AntibodyNode),
     RichText(RichTextNode),
@@ -166,6 +168,7 @@ impl SceneNode {
             Self::ParametricBrush(n) => &n.id,
             Self::Protein(n) => &n.id,
             Self::Icon(n) => &n.id,
+            Self::Mol3d(n) => &n.id,
             Self::Connector(n) => &n.id,
             Self::Antibody(n) => &n.id,
             Self::RichText(n) => &n.id,
@@ -190,6 +193,7 @@ impl SceneNode {
                 icon.width_mm,
                 icon.height_mm,
             )),
+            Self::Mol3d(mol) => Some(mol.bounding_box()),
             Self::Antibody(ab) => Some(ab.bounding_box()),
             Self::RichText(txt) => Some(txt.bounding_box()),
             Self::Table(tbl) => Some(tbl.bounding_box()),
@@ -210,6 +214,10 @@ impl SceneNode {
             Self::Icon(icon) => {
                 icon.position.x += dx;
                 icon.position.y += dy;
+            }
+            Self::Mol3d(mol) => {
+                mol.position.x += dx;
+                mol.position.y += dy;
             }
             Self::Antibody(ab) => {
                 ab.position.x += dx;

@@ -2,10 +2,10 @@ use std::fmt::Write;
 
 use crate::{
     AntibodyNode, ArrowheadKind, BasicShapeKind, BiofigDocument, BrushGeometry, ConnectorNode,
-    CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, ParametricBrushNode,
-    PointMm, ProteinKind, RectMm, RichTextNode, SceneNode, ScriptPosition, ShapeNode, TableNode,
-    TextAlign, TransmembraneProtein, Vec2Mm, apply_subicon_overrides, build_even_odd_clip_path_d,
-    generate_bilayer, generate_brush_geometry, route_connector,
+    CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, Mol3dNode,
+    ParametricBrushNode, PointMm, ProteinKind, RectMm, RichTextNode, SceneNode, ScriptPosition,
+    ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm, apply_subicon_overrides,
+    build_even_odd_clip_path_d, generate_bilayer, generate_brush_geometry, route_connector,
 };
 
 pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -> String {
@@ -58,6 +58,7 @@ pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -
             SceneNode::ExplodedBrush(e) => emit_exploded_lipids(&mut body, &e.lipids),
             SceneNode::Shape(s) => emit_shape(&mut defs, &mut body, s),
             SceneNode::Icon(icon) => emit_icon(&mut defs, &mut body, icon, doc),
+            SceneNode::Mol3d(mol) => emit_mol3d(&mut body, mol),
             SceneNode::Protein(p) => emit_protein(&mut body, p),
             SceneNode::Antibody(ab) => emit_antibody(&mut body, ab),
             SceneNode::Connector(conn) => emit_connector(&mut body, conn, doc),
@@ -367,6 +368,35 @@ fn emit_icon(defs: &mut String, out: &mut String, icon: &IconNode, doc: &BiofigD
         fmt(icon.height_mm),
         escape_xml(&viewbox),
         inner
+    );
+}
+
+fn emit_mol3d(out: &mut String, mol: &Mol3dNode) {
+    if mol.cached_svg.is_empty() {
+        return;
+    }
+    let inner = strip_outer_svg_tags(&mol.cached_svg);
+    let viewbox = extract_viewbox(&mol.cached_svg).unwrap_or_else(|| "0 0 200 200".to_string());
+    let _ = write!(
+        out,
+        "<g id=\"{}\" transform=\"translate({} {}) rotate({})\"><svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"{}\">{}</svg></g>",
+        escape_xml(&mol.id),
+        fmt(mol.position.x),
+        fmt(mol.position.y),
+        fmt(mol.rotation_rad.to_degrees()),
+        fmt(-mol.width_mm * 0.5),
+        fmt(-mol.height_mm * 0.5),
+        fmt(mol.width_mm),
+        fmt(mol.height_mm),
+        escape_xml(&viewbox),
+        inner
+    );
+    let _ = write!(
+        out,
+        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.2\" font-weight=\"600\" fill=\"#0F172A\">{}</text>",
+        fmt(mol.position.x),
+        fmt(mol.position.y + mol.height_mm * 0.5 + 2.8),
+        escape_xml(&mol.label)
     );
 }
 
