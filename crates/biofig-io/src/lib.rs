@@ -1,14 +1,19 @@
 pub mod error;
 pub mod export;
+pub mod mol3d_io;
 pub mod registry;
 pub mod restyle;
 
-pub use biofig_core::svg_export;
 pub use biofig_core::render_document_to_svg;
+pub use biofig_core::svg_export;
 pub use error::IoError;
 pub use export::{
     ExportFormat, ExportManifest, ExportOptions, export_pdf_bytes, export_png_bytes,
     export_svg_string, export_tiff_lzw_bytes, export_to_directory,
+};
+pub use mol3d_io::{
+    alphafold_download_url, bake_mol3d_from_content, bake_mol3d_from_file, bake_mol3d_png_bytes,
+    encode_base64, rcsb_download_url, write_cached_mol3d_png,
 };
 pub use registry::{IconRecord, IconRegistry, compute_sha256};
 pub use restyle::restyle_document;
@@ -88,5 +93,27 @@ mod tests {
         assert_eq!(restyled.meta.journal_preset, JournalPreset::CellSingleCol);
         assert!((restyled.artboards[0].width_mm - 85.0).abs() < 0.01);
         assert_eq!(restyled.meta.brand_kit_ref.as_deref(), Some("Lab Theme"));
+    }
+
+    #[test]
+    fn bakes_mol3d_structure_to_svg_and_png() {
+        let pdb = biofig_mol3d::sample_gpcr_helix_bundle_pdb();
+        let config = biofig_mol3d::Mol3dRenderConfig::default();
+        let node = bake_mol3d_from_content(
+            "mol_1",
+            "GPCR Bundle",
+            "pdb",
+            pdb.clone(),
+            biofig_core::PointMm::new(50.0, 50.0),
+            30.0,
+            &config,
+        )
+        .expect("bake mol3d");
+        assert!(node.cached_svg.starts_with("<svg "));
+        assert!(!node.structure_sha256.is_empty());
+
+        let structure = biofig_mol3d::parse_pdb(&pdb, "GPCR").unwrap();
+        let png = bake_mol3d_png_bytes(&structure, &config, 256).expect("bake 3d png");
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
     }
 }

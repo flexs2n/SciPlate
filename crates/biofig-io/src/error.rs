@@ -8,6 +8,8 @@ pub enum IoError {
     Json(#[from] serde_json::Error),
     #[error("svg normalization error: {0}")]
     Normalize(#[from] biofig_normalize::NormalizeError),
+    #[error("3D molecular structure error: {0}")]
+    Mol3d(#[from] biofig_mol3d::Mol3dError),
     #[error("svg parse error: {0}")]
     SvgParse(String),
     #[error("pdf export error: {0}")]

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 biofig-core = { path = "../biofig-core" }
+biofig-mol3d = { path = "../biofig-mol3d" }
 biofig-normalize = { path = "../biofig-normalize" }
 hex.workspace = true
 resvg.workspace = true

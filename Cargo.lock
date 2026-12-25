@@ -120,6 +120,7 @@ name = "biofig-io"
 version = "0.1.0"
 dependencies = [
  "biofig-core",
+ "biofig-mol3d",
  "biofig-normalize",
  "hex",
  "resvg",
@@ -994,8 +995,10 @@ version = "0.1.0"
 dependencies = [
  "biofig-core",
  "biofig-io",
+ "biofig-mol3d",
  "biofig-normalize",
  "clap",
+ "serde",
  "serde_json",
 ]
 
