@@ -1,0 +1,92 @@
+pub mod error;
+pub mod export;
+pub mod registry;
+pub mod restyle;
+pub mod svg_export;
+
+pub use error::IoError;
+pub use export::{
+    ExportFormat, ExportManifest, ExportOptions, export_pdf_bytes, export_png_bytes,
+    export_svg_string, export_tiff_lzw_bytes, export_to_directory,
+};
+pub use registry::{IconRecord, IconRegistry, compute_sha256};
+pub use restyle::restyle_document;
+pub use svg_export::render_document_to_svg;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use biofig_core::{BrandKitTheme, JournalPreset, LicensePolicy, default_v1_showcase_document};
+
+    use super::*;
+
+    #[test]
+    fn exports_svg_pdf_png_and_lzw_tiff() {
+        let doc = default_v1_showcase_document();
+
+        let svg = export_svg_string(&doc, None);
+        assert!(svg.starts_with("<svg "));
+        assert!(svg.contains("width=\"183mm\""));
+
+        let pdf = export_pdf_bytes(&doc, None).expect("pdf export");
+        assert!(pdf.starts_with(b"%PDF-"));
+
+        let png = export_png_bytes(&doc, None, 150).expect("png export");
+        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+
+        let tiff = export_tiff_lzw_bytes(&doc, None, 150).expect("tiff export");
+        assert!(tiff.starts_with(b"II*\0") || tiff.starts_with(b"MM\0*"));
+    }
+
+    #[test]
+    fn indexes_and_searches_open_svg_fixtures_with_fts5_and_spdx_filter() {
+        let registry = IconRegistry::open_in_memory().expect("in-memory sqlite");
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("fixtures")
+            .join("open-svgs");
+        let imported = registry.import_manifest_dir(&fixtures).expect("import fixtures");
+        assert_eq!(imported, 20);
+        assert_eq!(registry.count().unwrap(), 20);
+
+        let all_dna = registry
+            .search("DNA", LicensePolicy::CcBySafe, 10)
+            .expect("fts search");
+        assert!(!all_dna.is_empty());
+
+        let cc0_only = registry
+            .search("Servier", LicensePolicy::Cc0Only, 10)
+            .expect("cc0 filter");
+        assert!(cc0_only.is_empty());
+
+        let cc0_phospho = registry
+            .search("Phospholipid", LicensePolicy::Cc0Only, 10)
+            .expect("cc0 search");
+        assert_eq!(cc0_phospho.len(), 1);
+    }
+
+    #[test]
+    fn restyles_document_to_cell_single_col_and_brand_kit() {
+        let doc = default_v1_showcase_document();
+        let theme = BrandKitTheme {
+            name: "Lab Theme".to_string(),
+            palette_slug: "cell".to_string(),
+            primary_color: "#B2182B".to_string(),
+            secondary_color: "#2166AC".to_string(),
+            accent_color: "#1B7837".to_string(),
+            stroke_color: "#111827".to_string(),
+            font_family: "Inter".to_string(),
+            primary_stroke_mm: 0.35,
+            detail_stroke_mm: 0.18,
+        };
+        let restyled =
+            restyle_document(&doc, Some(JournalPreset::CellSingleCol), Some(&theme)).unwrap();
+        assert_eq!(restyled.meta.journal_preset, JournalPreset::CellSingleCol);
+        assert!((restyled.artboards[0].width_mm - 85.0).abs() < 0.01);
+        assert_eq!(restyled.meta.brand_kit_ref.as_deref(), Some("Lab Theme"));
+    }
+}

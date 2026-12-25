@@ -3,7 +3,9 @@ resolver = "2"
 members = [
     "crates/biofig-core",
     "crates/biofig-normalize",
+    "crates/biofig-io",
     "crates/biofig-wasm",
+    "crates/sciplate-cli",
     "tools/normalize-audit",
 ]
 
@@ -14,12 +16,20 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/flexs2n/SciPlate"
 
 [workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+js-sys = "0.3"
 kurbo = "0.11"
 palette = "0.7"
+resvg = "0.45"
+rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde-wasm-bindgen = "0.6"
+sha2 = "0.10"
+svg2pdf = "0.13"
 thiserror = "2"
+tiff = "0.9"
+tiny-skia = "0.11"
 usvg = "0.45"
 wasm-bindgen = "0.2"
-serde-wasm-bindgen = "0.6"
-js-sys = "0.3"
