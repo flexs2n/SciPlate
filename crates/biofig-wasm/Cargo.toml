@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 biofig-core = { path = "../biofig-core" }
+biofig-mol3d = { path = "../biofig-mol3d" }
 biofig-normalize = { path = "../biofig-normalize" }
 js-sys.workspace = true
 serde.workspace = true

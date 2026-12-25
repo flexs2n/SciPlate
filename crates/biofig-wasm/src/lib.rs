@@ -1,15 +1,34 @@
 use std::collections::BTreeMap;
 
 use biofig_core::{
-    AntibodyGeometry, ArcLengthIndex, BilayerStyle, BiofigDocument, BrushGeometry, EditorCommand,
-    EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, PlacedGlyph, PointMm,
-    RectMm, RoutedConnector, SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SnapConfig,
-    TransmembraneProtein, Vec2Mm, apply_subicon_overrides, generate_bilayer,
-    generate_brush_geometry, render_document_to_svg, route_connector, run_preflight,
+    AntibodyGeometry, ArcLengthIndex, BilayerStyle, BiofigDocument, BrandKitTheme, BrushGeometry,
+    EditorCommand, EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, Mol3dNode,
+    PlacedGlyph, PointMm, RectMm, RoutedConnector, SCIENTIFIC_SYMBOLS, SceneNode, SceneState,
+    SnapConfig, TransmembraneProtein, Vec2Mm, apply_subicon_overrides, build_pathway_template,
+    builtin_brand_kits, generate_bilayer, generate_brush_geometry, list_pathway_templates,
+    render_document_to_svg, route_connector, run_preflight,
+};
+use biofig_mol3d::{
+    Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
+    sample_gpcr_helix_bundle_pdb,
 };
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
+
+#[derive(Deserialize)]
+struct Mol3dUpsertParams {
+    id: String,
+    label: String,
+    format: String,
+    content: String,
+    x_mm: f64,
+    y_mm: f64,
+    size_mm: f64,
+    representation: String,
+    show_ligands: bool,
+    camera_quaternion: [f64; 4],
+}
 
 #[derive(Serialize)]
 struct PackedBilayer {
@@ -48,6 +67,50 @@ pub fn journal_presets() -> Result<JsValue, JsValue> {
 pub fn scientific_symbols() -> Result<JsValue, JsValue> {
     serde_wasm_bindgen::to_value(&SCIENTIFIC_SYMBOLS)
         .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn list_templates() -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&list_pathway_templates())
+        .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn list_brand_kits() -> Result<JsValue, JsValue> {
+    serde_wasm_bindgen::to_value(&builtin_brand_kits())
+        .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn sample_pdb_structure() -> String {
+    sample_gpcr_helix_bundle_pdb()
+}
+
+#[wasm_bindgen]
+pub fn sample_sdf_structure() -> String {
+    sample_caffeine_sdf()
+}
+
+#[wasm_bindgen]
+pub fn rotate_mol3d_quaternion(quat_js: JsValue, dx_rad: f64, dy_rad: f64) -> Result<JsValue, JsValue> {
+    let arr: [f64; 4] = serde_wasm_bindgen::from_value(quat_js)
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let next = Quat::from_array(arr).apply_trackball_drag(dx_rad, dy_rad);
+    serde_wasm_bindgen::to_value(&next.to_array())
+        .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
+#[wasm_bindgen]
+pub fn render_mol3d_preview(
+    raw_content: &str,
+    format_hint: Option<String>,
+    config_js: JsValue,
+) -> Result<String, JsValue> {
+    let config: Mol3dRenderConfig = serde_wasm_bindgen::from_value(config_js)
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let structure = parse_auto(raw_content, format_hint.as_deref(), "Preview")
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    Ok(render_cel_svg(&structure, &config))
 }
 
 #[wasm_bindgen]
@@ -165,6 +228,93 @@ impl WasmBiofigEditor {
         let doc = BiofigDocument::from_json(raw_json)
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         self.session = EditorSession::new(doc);
+        Ok(())
+    }
+
+    pub fn load_template(&mut self, template_id: &str) -> Result<bool, JsValue> {
+        if let Some(doc) = build_pathway_template(template_id) {
+            self.session = EditorSession::new(doc);
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    pub fn apply_brand_kit(&mut self, kit_js: JsValue) -> Result<(), JsValue> {
+        let kit: BrandKitTheme = serde_wasm_bindgen::from_value(kit_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        self.session.document.meta.palette_slug = kit.palette_slug.clone();
+        self.session.document.meta.brand_kit_ref = Some(kit.name.clone());
+        for node in &mut self.session.document.nodes {
+            match node {
+                SceneNode::Membrane(m) => {
+                    m.style.outer_head_color = kit.primary_color.clone();
+                    m.style.inner_head_color = kit.secondary_color.clone();
+                    m.style.head_stroke_color = kit.stroke_color.clone();
+                }
+                SceneNode::ParametricBrush(b) => {
+                    b.style.primary_color = kit.primary_color.clone();
+                    b.style.secondary_color = kit.secondary_color.clone();
+                    b.style.accent_color = kit.accent_color.clone();
+                    b.style.stroke_color = kit.stroke_color.clone();
+                }
+                SceneNode::Connector(c) => {
+                    c.style.stroke_color = kit.stroke_color.clone();
+                }
+                SceneNode::Mol3d(mol) => {
+                    mol.outline_color = kit.stroke_color.clone();
+                    mol.chain_palette = vec![
+                        kit.primary_color.clone(),
+                        kit.secondary_color.clone(),
+                        kit.accent_color.clone(),
+                    ];
+                    let _ = mol.rebake_from_inline();
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn upsert_mol3d_node(&mut self, params_js: JsValue) -> Result<(), JsValue> {
+        let params: Mol3dUpsertParams = serde_wasm_bindgen::from_value(params_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        let rep = match params.representation.as_str() {
+            "surface" => MolRepresentation::Surface,
+            "ball_and_stick" => MolRepresentation::BallAndStick,
+            _ => MolRepresentation::Cartoon,
+        };
+        let mut node = Mol3dNode::from_inline_structure(
+            &params.id,
+            &params.label,
+            &params.format,
+            &params.content,
+            PointMm::new(params.x_mm, params.y_mm),
+            params.size_mm,
+        )
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        node.representation = rep;
+        node.show_ligands = params.show_ligands;
+        node.camera_quaternion = params.camera_quaternion;
+        let _ = node.rebake_from_inline();
+
+        if self.session.document.find_node(&params.id).is_some() {
+            self.session.execute(EditorCommand::ReplaceNode {
+                node: SceneNode::Mol3d(node),
+            });
+        } else {
+            let artboard_id = self
+                .session
+                .document
+                .artboards
+                .first()
+                .map(|b| b.id.clone())
+                .unwrap_or_else(|| "board_1".to_string());
+            self.session.execute(EditorCommand::AddNode {
+                artboard_id,
+                node: SceneNode::Mol3d(node),
+            });
+        }
         Ok(())
     }
 
