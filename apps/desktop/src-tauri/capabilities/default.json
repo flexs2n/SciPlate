@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "SciPlate default desktop window capabilities",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
