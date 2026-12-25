@@ -1,0 +1,16 @@
+[package]
+name = "sciplate-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sciplate"
+path = "src/main.rs"
+
+[dependencies]
+biofig-core = { path = "../biofig-core" }
+biofig-io = { path = "../biofig-io" }
+biofig-normalize = { path = "../biofig-normalize" }
+clap.workspace = true
+serde_json.workspace = true
