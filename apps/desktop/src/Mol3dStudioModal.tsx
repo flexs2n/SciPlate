@@ -5,6 +5,7 @@ import {
   sample_pdb_structure,
   sample_sdf_structure,
 } from './wasm/biofig_wasm';
+import { fetchRemoteStructure } from './tauriBridge';
 import type { Mol3dNode } from './types';
 
 export interface Mol3dBakeRequest {
@@ -64,6 +65,10 @@ export function Mol3dStudioModal({
   );
   const [previewSvg, setPreviewSvg] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
+  const [remoteProvider, setRemoteProvider] = useState<'rcsb_pdb' | 'alphafold'>('rcsb_pdb');
+  const [accessionInput, setAccessionInput] = useState('1CRN');
+  const [fetchingRemote, setFetchingRemote] = useState(false);
+  const [fetchNotice, setFetchNotice] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -116,6 +121,40 @@ export function Mol3dStudioModal({
     setLabel(file.name.replace(/\.(pdb|cif|mmcif|sdf|mol)$/i, ''));
     setFormat(ext);
     setContent(text);
+    setFetchNotice(null);
+  };
+
+  const handleFetchRemote = async (
+    overrideProvider?: 'rcsb_pdb' | 'alphafold',
+    overrideId?: string
+  ) => {
+    const provider = overrideProvider ?? remoteProvider;
+    const id = overrideId ?? accessionInput;
+    if (overrideProvider) {
+      setRemoteProvider(overrideProvider);
+    }
+    if (overrideId) {
+      setAccessionInput(overrideId);
+    }
+    setFetchingRemote(true);
+    setFetchNotice(null);
+    setErrorText(null);
+    try {
+      const fetched = await fetchRemoteStructure(provider, id);
+      setLabel(fetched.label);
+      setFormat(fetched.format);
+      setContent(fetched.content);
+      setRepresentation('cartoon');
+      setFetchNotice(
+        fetched.cached
+          ? `Loaded ${fetched.label} from local cache`
+          : `Fetched & cached ${fetched.label} (.${fetched.format})`
+      );
+    } catch (err) {
+      setErrorText(String(err));
+    } finally {
+      setFetchingRemote(false);
+    }
   };
 
   return (
@@ -207,6 +246,84 @@ export function Mol3dStudioModal({
                   />
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/60 p-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-300">
+                  Fetch by ID (Cached RCSB PDB / AlphaFold)
+                </span>
+                <div className="flex overflow-hidden rounded border border-slate-700 text-[10px]">
+                  <button
+                    type="button"
+                    data-testid="provider-rcsb"
+                    onClick={() => setRemoteProvider('rcsb_pdb')}
+                    className={`px-1.5 py-0.5 ${
+                      remoteProvider === 'rcsb_pdb'
+                        ? 'bg-sky-500/30 text-sky-200'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    RCSB PDB
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="provider-alphafold"
+                    onClick={() => setRemoteProvider('alphafold')}
+                    className={`px-1.5 py-0.5 ${
+                      remoteProvider === 'alphafold'
+                        ? 'bg-teal-500/30 text-teal-200'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    AlphaFold
+                  </button>
+                </div>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  data-testid="mol3d-accession-input"
+                  value={accessionInput}
+                  onChange={(e) => setAccessionInput(e.target.value)}
+                  placeholder={remoteProvider === 'alphafold' ? 'UniProt ID (P69905)' : 'PDB ID (1CRN)'}
+                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                />
+                <button
+                  type="button"
+                  data-testid="btn-fetch-structure"
+                  disabled={fetchingRemote}
+                  onClick={() => void handleFetchRemote()}
+                  className="rounded border border-teal-500/40 bg-teal-500/20 px-2.5 py-1 font-medium text-teal-200 hover:bg-teal-500/30 disabled:opacity-40"
+                >
+                  {fetchingRemote ? 'Fetching...' : 'Fetch'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                <span>Quick IDs:</span>
+                <button
+                  type="button"
+                  onClick={() => void handleFetchRemote('rcsb_pdb', '1CRN')}
+                  className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700"
+                >
+                  1CRN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleFetchRemote('rcsb_pdb', '4HHB')}
+                  className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700"
+                >
+                  4HHB
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleFetchRemote('alphafold', 'P69905')}
+                  className="rounded bg-slate-800 px-1.5 py-0.5 text-teal-300 hover:bg-slate-700"
+                >
+                  AF:P69905
+                </button>
+              </div>
+              {fetchNotice && <div className="text-[10px] text-emerald-300">{fetchNotice}</div>}
             </div>
 
             <div className="space-y-1">

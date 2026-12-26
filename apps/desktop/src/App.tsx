@@ -41,6 +41,8 @@ import {
 import { applyTextChangeToSpans, toggleFormatOnRange, type SpanFormatAction } from './richTextEdit';
 import {
   exportNativeFigure,
+  getIconPackStatus,
+  installFullIconPack,
   isTauriRuntime,
   openNativeBiofig,
   pickExportFolderPath,
@@ -50,6 +52,7 @@ import {
   searchNativeIcons,
   subscribeLiveFileReload,
   watchNativeBiofig,
+  type IconPackStatus,
 } from './tauriBridge';
 import type {
   BezierPath,
@@ -176,6 +179,9 @@ export function App() {
 
   const [iconQuery, setIconQuery] = useState('');
   const [icons, setIcons] = useState<IconRecord[]>([]);
+  const [packStatus, setPackStatus] = useState<IconPackStatus | null>(null);
+  const [installingPack, setInstallingPack] = useState(false);
+  const [packProgressMsg, setPackProgressMsg] = useState<string | null>(null);
   const [wasmMs, setWasmMs] = useState(0);
 
   const syncIconImages = useCallback((document: BiofigDocument, onLoaded: () => void) => {
@@ -403,6 +409,37 @@ export function App() {
     }
     searchNativeIcons(iconQuery, doc.meta.license_policy, 24).then(setIcons);
   }, [doc?.meta.license_policy, iconQuery]);
+
+  useEffect(() => {
+    if (!ready) {
+      return;
+    }
+    getIconPackStatus().then(setPackStatus).catch(() => void 0);
+  }, [ready]);
+
+  const handleInstallFullIconPack = async () => {
+    if (!doc) {
+      return;
+    }
+    setInstallingPack(true);
+    setPackProgressMsg('Preparing open icon pack installer...');
+    try {
+      const nextStatus = await installFullIconPack((prog) => {
+        setPackProgressMsg(`${prog.message} (${prog.progress_pct}%)`);
+      });
+      setPackStatus(nextStatus);
+      const nextIcons = await searchNativeIcons(iconQuery, doc.meta.license_policy, 24);
+      setIcons(nextIcons);
+      setStatusMessage(
+        `Icon Pack ready: ${nextStatus.installed_count.toLocaleString()} Oklab icons (${nextStatus.source})`
+      );
+    } catch (err) {
+      setPackProgressMsg(`Install failed: ${String(err)}`);
+      setStatusMessage(`Icon pack install failed: ${String(err)}`);
+    } finally {
+      setInstallingPack(false);
+    }
+  };
 
   const nextId = (prefix: string): string => {
     nextIdRef.current += 1;
@@ -2130,6 +2167,47 @@ export function App() {
 
             {leftTab === 'icons' && (
               <div className="space-y-3">
+                <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/70 p-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-slate-200">
+                      Open Icon Pack ({packStatus ? packStatus.installed_count.toLocaleString() : icons.length})
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                        packStatus?.full_pack_installed
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {packStatus?.full_pack_installed ? 'Full FTS5' : 'Starter'}
+                    </span>
+                  </div>
+                  {packStatus && (
+                    <div className="truncate text-[10px] text-slate-400">{packStatus.source}</div>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="btn-install-icon-pack"
+                    disabled={installingPack}
+                    onClick={() => void handleInstallFullIconPack()}
+                    className="w-full rounded border border-teal-500/40 bg-teal-500/20 py-1 text-[11px] font-semibold text-teal-200 hover:bg-teal-500/30 disabled:opacity-40"
+                  >
+                    {installingPack
+                      ? 'Installing Oklab Pack...'
+                      : packStatus?.full_pack_installed
+                        ? 'Re-Sync Full Pack (3,000+)'
+                        : 'Install Full Icon Pack (3,000+)'}
+                  </button>
+                  {packProgressMsg && (
+                    <div
+                      data-testid="icon-pack-progress"
+                      className="text-[10px] text-sky-300"
+                    >
+                      {packProgressMsg}
+                    </div>
+                  )}
+                </div>
+
                 <input
                   type="search"
                   value={iconQuery}

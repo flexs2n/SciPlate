@@ -42,6 +42,164 @@ async function loadBrowserStarterPack(): Promise<IconRecord[]> {
   return loadingWebStarterPack;
 }
 
+export interface IconPackStatus {
+  installed_count: number;
+  source: string;
+  db_path: string | null;
+  full_pack_installed: boolean;
+}
+
+export interface IconPackProgress {
+  stage: string;
+  message: string;
+  progress_pct: number;
+}
+
+export interface FetchedStructureResult {
+  label: string;
+  format: string;
+  content: string;
+  source_url: string;
+  cached: boolean;
+}
+
+const memoryMol3dCache = new Map<string, FetchedStructureResult>();
+
+export async function getIconPackStatus(): Promise<IconPackStatus> {
+  if (!isTauriRuntime()) {
+    const pack = await loadBrowserStarterPack();
+    return {
+      installed_count: pack.length,
+      source: 'Web Starter Pack (Bioicons + Servier + NIH BioArt + SciDraw)',
+      db_path: null,
+      full_pack_installed: pack.length >= 1000,
+    };
+  }
+  return invoke<IconPackStatus>('get_icon_pack_status');
+}
+
+export async function installFullIconPack(
+  onProgress?: (progress: IconPackProgress) => void
+): Promise<IconPackStatus> {
+  if (!isTauriRuntime()) {
+    onProgress?.({ stage: 'download', message: 'Refreshing open starter icon pack...', progress_pct: 50 });
+    cachedWebStarterPack = null;
+    loadingWebStarterPack = null;
+    const pack = await loadBrowserStarterPack();
+    onProgress?.({
+      stage: 'ready',
+      message: `Loaded ${pack.length} Oklab icons (install Desktop app for 3,000+ offline FTS5 SQLite pack)`,
+      progress_pct: 100,
+    });
+    return {
+      installed_count: pack.length,
+      source: 'Web Starter Pack (Bioicons + Servier + NIH BioArt + SciDraw)',
+      db_path: null,
+      full_pack_installed: pack.length >= 1000,
+    };
+  }
+  let unlisten: UnlistenFn | null = null;
+  if (onProgress) {
+    unlisten = await listen<IconPackProgress>('icon-pack-progress', (event) => {
+      onProgress(event.payload);
+    });
+  }
+  try {
+    return await invoke<IconPackStatus>('install_full_icon_pack', { downloadUrl: null });
+  } finally {
+    unlisten?.();
+  }
+}
+
+export async function fetchRemoteStructure(
+  provider: 'rcsb_pdb' | 'alphafold',
+  accession: string
+): Promise<FetchedStructureResult> {
+  const cleaned = accession
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '');
+  if (cleaned.length < 4 || cleaned.length > 20) {
+    throw new Error('Enter a valid 4-character PDB ID (e.g. 1CRN) or UniProt ID (e.g. P69905)');
+  }
+  if (isTauriRuntime()) {
+    return invoke<FetchedStructureResult>('fetch_remote_structure', {
+      provider,
+      accession: cleaned,
+    });
+  }
+
+  const cacheKey = `sciplate_mol3d:${provider}:${cleaned}`;
+  const memHit = memoryMol3dCache.get(cacheKey);
+  if (memHit) {
+    return { ...memHit, cached: true };
+  }
+  try {
+    const raw = window.localStorage.getItem(cacheKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as FetchedStructureResult;
+      if (parsed?.content) {
+        memoryMol3dCache.set(cacheKey, parsed);
+        return { ...parsed, cached: true };
+      }
+    }
+  } catch {
+    void 0;
+  }
+
+  const candidates: Array<{ format: string; url: string }> =
+    provider === 'alphafold'
+      ? [
+          {
+            format: 'cif',
+            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v4.cif`,
+          },
+          {
+            format: 'cif',
+            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v3.cif`,
+          },
+        ]
+      : [
+          { format: 'cif', url: `https://files.rcsb.org/download/${cleaned}.cif` },
+          { format: 'pdb', url: `https://files.rcsb.org/download/${cleaned}.pdb` },
+        ];
+
+  let lastError = 'Unable to fetch remote structure';
+  for (const cand of candidates) {
+    try {
+      const resp = await fetch(cand.url);
+      if (!resp.ok) {
+        lastError = `HTTP ${resp.status} for ${cand.url}`;
+        continue;
+      }
+      const text = await resp.text();
+      if (!text.includes('_atom_site.') && !text.includes('ATOM  ')) {
+        lastError = 'Response did not contain atomic coordinates';
+        continue;
+      }
+      const result: FetchedStructureResult = {
+        label: provider === 'alphafold' ? `AlphaFold ${cleaned}` : `RCSB PDB ${cleaned}`,
+        format: cand.format,
+        content: text,
+        source_url: cand.url,
+        cached: false,
+      };
+      memoryMol3dCache.set(cacheKey, result);
+      try {
+        if (text.length < 350000) {
+          window.localStorage.setItem(cacheKey, JSON.stringify(result));
+        }
+      } catch {
+        void 0;
+      }
+      return result;
+    } catch (err) {
+      lastError = String(err);
+    }
+  }
+  throw new Error(lastError);
+}
+
 export async function searchNativeIcons(
   query: string,
   policy: LicensePolicy,

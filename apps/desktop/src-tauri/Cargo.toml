@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 biofig-core = { path = "../../../crates/biofig-core" }
 biofig-io = { path = "../../../crates/biofig-io" }
 biofig-normalize = { path = "../../../crates/biofig-normalize" }
+flate2 = "1.1"
 rfd = "0.15"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
