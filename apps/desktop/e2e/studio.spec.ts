@@ -127,9 +127,11 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(
       page.getByText('Scientific Graphing & Biostatistics Studio (biofig-stats)')
     ).toBeVisible();
+    await expect(page.getByText('Tukey HSD Post-Hoc')).toBeVisible();
 
     await page.getByRole('button', { name: 'GPCR Agonist Dose-Response' }).click();
-    await expect(page.getByText(/IC50=/)).toBeVisible();
+    await expect(page.getByText(/WT GPCR \(4PL\): IC50=/)).toBeVisible();
+    await expect(page.getByText(/Mutant E134Q \(4PL\): IC50=/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Flag Outliers (Grubbs)' }).click();
     await page.getByRole('button', { name: 'Insert Live Plot' }).click();
