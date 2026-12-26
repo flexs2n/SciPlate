@@ -15,7 +15,8 @@ function Fetch-GitHubZip {
     }
     $ZipPath = Join-Path $SourcesDir "$Name.zip"
     Write-Host "Downloading $Name from $Url..."
-    Invoke-WebRequest -Uri $Url -OutFile $ZipPath -UseBasicParsing
+    curl.exe -fSL $Url -o $ZipPath
+    if ($LASTEXITCODE -ne 0) { throw "Failed to download $Name" }
     $TempExtract = Join-Path $SourcesDir "$Name-tmp"
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TempExtract
     Expand-Archive -Path $ZipPath -DestinationPath $TempExtract -Force

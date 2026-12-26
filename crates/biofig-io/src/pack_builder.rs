@@ -329,9 +329,17 @@ fn collect_bioicons_candidates(
     repo_dir: &Path,
     out: &mut Vec<RawIconCandidate>,
 ) -> Result<(), IoError> {
-    let catalog_path = repo_dir.join("static").join("icons.json");
     let icons_root = repo_dir.join("static").join("icons");
-    if !catalog_path.exists() || !icons_root.exists() {
+    let primary_catalog = icons_root.join("icons.json");
+    let fallback_catalog = repo_dir.join("static").join("icons.json");
+    let catalog_path = if primary_catalog.exists() {
+        primary_catalog
+    } else if fallback_catalog.exists() {
+        fallback_catalog
+    } else {
+        return Ok(());
+    };
+    if !icons_root.exists() {
         return Ok(());
     }
     let raw = fs::read_to_string(&catalog_path)?;

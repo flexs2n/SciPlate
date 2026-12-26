@@ -9,4 +9,5 @@ dist/
 *.tsbuildinfo
 apps/spike-canvas/src/wasm/
 apps/desktop/src/wasm/
+packs/*.sqlite
 reports/

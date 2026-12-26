@@ -30,8 +30,12 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn new(db_path: Option<&Path>, fixtures_dir: Option<&Path>) -> Result<Self, String> {
+        let default_pack = PathBuf::from("packs/sciplate-starter-pack.sqlite");
         let registry = match db_path {
             Some(path) => IconRegistry::open_file(path).map_err(|e| e.to_string())?,
+            None if fixtures_dir.is_none() && default_pack.exists() => {
+                IconRegistry::open_file(&default_pack).map_err(|e| e.to_string())?
+            }
             None => IconRegistry::open_in_memory().map_err(|e| e.to_string())?,
         };
         if let Some(dir) = fixtures_dir {

@@ -175,6 +175,19 @@ fn stop_watching_biofig(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 fn initialize_starter_registry() -> IconRegistry {
+    let pack_candidates = [
+        PathBuf::from("../../../packs/sciplate-starter-pack.sqlite"),
+        PathBuf::from("packs/sciplate-starter-pack.sqlite"),
+    ];
+    for pack_path in pack_candidates {
+        if pack_path.exists()
+            && let Ok(reg) = IconRegistry::open_file(&pack_path)
+            && reg.count().unwrap_or(0) > 0
+        {
+            return reg;
+        }
+    }
+
     let registry = IconRegistry::open_in_memory().expect("in-memory sqlite registry");
     let candidate_paths = [
         PathBuf::from("../../../fixtures/open-svgs"),

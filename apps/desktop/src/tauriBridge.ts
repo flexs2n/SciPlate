@@ -12,20 +12,60 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 }
 
+let cachedWebStarterPack: IconRecord[] | null = null;
+let loadingWebStarterPack: Promise<IconRecord[]> | null = null;
+
+async function loadBrowserStarterPack(): Promise<IconRecord[]> {
+  if (cachedWebStarterPack) {
+    return cachedWebStarterPack;
+  }
+  if (!loadingWebStarterPack) {
+    loadingWebStarterPack = fetch('/starter-icons.json')
+      .then((res) => (res.ok ? (res.json() as Promise<IconRecord[]>) : []))
+      .then((loaded) => {
+        const merged = [...BUILTIN_BROWSER_STARTER_ICONS];
+        const seen = new Set(merged.map((i) => i.id));
+        for (const item of loaded) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        cachedWebStarterPack = merged;
+        return merged;
+      })
+      .catch(() => {
+        cachedWebStarterPack = BUILTIN_BROWSER_STARTER_ICONS;
+        return BUILTIN_BROWSER_STARTER_ICONS;
+      });
+  }
+  return loadingWebStarterPack;
+}
+
 export async function searchNativeIcons(
   query: string,
   policy: LicensePolicy,
-  limit = 24
+  limit = 40
 ): Promise<IconRecord[]> {
   if (!isTauriRuntime()) {
-    return BUILTIN_BROWSER_STARTER_ICONS.filter((icon) => {
-      const text = `${icon.name} ${icon.category} ${icon.author} ${icon.spdx}`.toLowerCase();
-      const matchesQuery = query.trim() === '' || text.includes(query.trim().toLowerCase());
-      const matchesPolicy =
-        policy === 'UNRESTRICTED' ||
-        (policy === 'CC0_ONLY' ? icon.spdx === 'CC0-1.0' : !icon.spdx.includes('-SA'));
-      return matchesQuery && matchesPolicy;
-    }).slice(0, limit);
+    const pack = await loadBrowserStarterPack();
+    const tokens = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length > 0);
+    return pack
+      .filter((icon) => {
+        const text = `${icon.name} ${icon.category} ${icon.author} ${icon.source} ${icon.spdx}`.toLowerCase();
+        const matchesQuery = tokens.every((tok) => text.includes(tok));
+        const matchesPolicy =
+          policy === 'UNRESTRICTED' ||
+          (policy === 'CC0_ONLY'
+            ? icon.spdx === 'CC0-1.0'
+            : !icon.spdx.includes('-SA') && !icon.spdx.includes('-NC'));
+        return matchesQuery && matchesPolicy;
+      })
+      .slice(0, limit);
   }
   return invoke<IconRecord[]>('search_icons', { query, policy, limit });
 }

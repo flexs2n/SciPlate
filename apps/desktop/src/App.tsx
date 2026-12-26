@@ -1809,15 +1809,23 @@ export function App() {
                       key={icon.id}
                       type="button"
                       onClick={() => placeRegistryIcon(icon)}
-                      className="flex w-full items-center justify-between rounded border border-slate-800 bg-slate-800/70 px-2.5 py-2 text-left hover:border-sky-500/50 hover:bg-slate-800"
+                      className="flex w-full items-center gap-2 rounded border border-slate-800 bg-slate-800/70 px-2 py-1.5 text-left hover:border-sky-500/50 hover:bg-slate-800"
                     >
-                      <div>
-                        <div className="font-medium text-slate-100">{icon.name}</div>
-                        <div className="text-[10px] text-slate-400">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white p-1">
+                        <img
+                          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg_inline)}`}
+                          alt={icon.name}
+                          loading="lazy"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-slate-100">{icon.name}</div>
+                        <div className="truncate text-[10px] text-slate-400">
                           {icon.author} · {icon.category}
                         </div>
                       </div>
-                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
                         {icon.spdx}
                       </span>
                     </button>
