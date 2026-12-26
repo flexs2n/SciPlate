@@ -375,12 +375,12 @@ mod tests {
     #[test]
     fn builds_all_curated_pathway_templates_and_mol3d_svg() {
         let templates = list_pathway_templates();
-        assert_eq!(templates.len(), 4);
+        assert!(templates.len() >= 20, "expected >= 20 templates, got {}", templates.len());
         for info in templates {
             let doc = build_pathway_template(&info.id).expect("template builds");
             let svg = render_document_to_svg(&doc, None);
             assert!(svg.starts_with("<svg "));
-            assert!(run_preflight(&doc).passed);
+            assert!(run_preflight(&doc).passed, "template {} failed preflight", info.id);
         }
         assert!(builtin_brand_kits().len() >= 4);
     }
