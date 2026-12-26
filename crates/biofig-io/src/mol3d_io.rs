@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use biofig_core::{Mol3dNode, Mol3dSource, PointMm};
 use biofig_mol3d::{Mol3dRenderConfig, MolecularStructure, parse_auto, render_cel_svg};
@@ -38,7 +39,7 @@ pub fn bake_mol3d_from_file(
         .to_ascii_lowercase();
     let title = label.into();
     let structure = parse_auto(&content, Some(&format), &title)?;
-    let cached_svg = render_cel_svg(&structure, config);
+    let cached_svg = Arc::new(render_cel_svg(&structure, config));
     let sha256 = compute_sha256(content.as_bytes());
 
     Ok(Mol3dNode {
@@ -77,7 +78,7 @@ pub fn bake_mol3d_from_content(
     let fmt = format.into();
     let title = label.into();
     let structure = parse_auto(&raw, Some(&fmt), &title)?;
-    let cached_svg = render_cel_svg(&structure, config);
+    let cached_svg = Arc::new(render_cel_svg(&structure, config));
     let sha256 = compute_sha256(raw.as_bytes());
 
     Ok(Mol3dNode {

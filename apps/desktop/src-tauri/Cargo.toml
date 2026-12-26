@@ -12,7 +12,7 @@ biofig-core = { path = "../../../crates/biofig-core" }
 biofig-io = { path = "../../../crates/biofig-io" }
 biofig-normalize = { path = "../../../crates/biofig-normalize" }
 rfd = "0.15"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 

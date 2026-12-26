@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use biofig_stats::DatasetTable;
 use serde::{Deserialize, Serialize};
@@ -407,9 +408,9 @@ pub struct BiofigDocument {
     pub artboards: Vec<Artboard>,
     #[serde(default)]
     pub slide_master: Option<SlideMasterConfig>,
-    pub assets: BTreeMap<String, EmbeddedAsset>,
+    pub assets: BTreeMap<String, Arc<EmbeddedAsset>>,
     #[serde(default)]
-    pub datasets: BTreeMap<String, DatasetTable>,
+    pub datasets: BTreeMap<String, Arc<DatasetTable>>,
     pub nodes: Vec<SceneNode>,
 }
 
@@ -473,12 +474,12 @@ impl BiofigDocument {
     }
 
     pub fn register_asset(&mut self, asset: EmbeddedAsset) {
-        self.assets.insert(asset.id.clone(), asset);
+        self.assets.insert(asset.id.clone(), Arc::new(asset));
     }
 
     pub fn upsert_dataset(&mut self, dataset: DatasetTable) {
         let dataset_id = dataset.id.clone();
-        self.datasets.insert(dataset_id.clone(), dataset);
+        self.datasets.insert(dataset_id.clone(), Arc::new(dataset));
         if let Some(ds) = self.datasets.get(&dataset_id) {
             for node in &mut self.nodes {
                 if let SceneNode::Plot(plot) = node

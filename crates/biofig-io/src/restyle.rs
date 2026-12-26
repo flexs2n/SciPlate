@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use biofig_core::{BiofigDocument, BrandKitTheme, JournalPreset, SceneNode};
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
 
@@ -80,7 +82,8 @@ pub fn restyle_document(
         })
         .unwrap_or_default();
 
-    for asset in updated.assets.values_mut() {
+    for asset_arc in updated.assets.values_mut() {
+        let asset = Arc::make_mut(asset_arc);
         let options = NormalizeOptions {
             palette,
             stroke_policy,

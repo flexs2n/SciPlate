@@ -600,4 +600,98 @@ mod tests {
             mem_after_second.path.segments[last_seg].p3
         );
     }
+
+    #[test]
+    fn shares_heavy_payload_allocations_across_undo_snapshots() {
+        use std::sync::Arc;
+
+        let mut doc = BiofigDocument::new("Undo Sharing", JournalPreset::NatureDoubleCol);
+        doc.register_asset(EmbeddedAsset {
+            id: "a1".to_string(),
+            name: "Receptor".to_string(),
+            source: "Bioicons".to_string(),
+            author: "Author".to_string(),
+            spdx: Some("CC0-1.0".to_string()),
+            doi: None,
+            url: None,
+            sha256: "deadbeef".to_string(),
+            origin: AssetOrigin::Registry,
+            modified_by_normalizer: false,
+            svg_inline: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"></svg>"
+                .to_string(),
+        });
+        let ds = biofig_stats::sample_anova_groups_dataset();
+        let ds_id = ds.id.clone();
+        let plot = PlotNode::from_dataset(
+            "p1",
+            &ds,
+            biofig_stats::PlotKind::BarWithPoints,
+            PointMm::new(10.0, 10.0),
+            biofig_stats::PlotStyle::default(),
+        );
+        doc.upsert_dataset(ds);
+        doc.add_node("board_1", SceneNode::Plot(plot));
+        let mol = Mol3dNode::from_inline_structure(
+            "m1",
+            "GPCR",
+            "pdb",
+            biofig_mol3d::sample_gpcr_helix_bundle_pdb(),
+            PointMm::new(100.0, 40.0),
+            24.0,
+        )
+        .unwrap();
+        doc.add_node("board_1", SceneNode::Mol3d(mol));
+        doc.add_node(
+            "board_1",
+            SceneNode::Shape(ShapeNode {
+                id: "s1".to_string(),
+                name: "Box".to_string(),
+                kind: BasicShapeKind::Rectangle,
+                bounds: RectMm::new(10.0, 80.0, 20.0, 10.0),
+                rotation_rad: 0.0,
+                fill_color: "#2A9D8F".to_string(),
+                stroke_color: "#1D3557".to_string(),
+                stroke_width_mm: 0.35,
+                corner_radius_mm: 0.0,
+                opacity: 1.0,
+                eraser_strokes: Vec::new(),
+            }),
+        );
+
+        let mut session = EditorSession::new(doc);
+        assert!(session.execute(EditorCommand::TranslateNodes {
+            node_ids: vec!["s1".to_string()],
+            dx_mm: 5.0,
+            dy_mm: 3.0,
+        }));
+        let snap = session.undo_top().expect("undo snapshot");
+
+        assert!(Arc::ptr_eq(&session.document.assets["a1"], &snap.assets["a1"]));
+        assert!(Arc::ptr_eq(
+            &session.document.datasets[&ds_id],
+            &snap.datasets[&ds_id]
+        ));
+
+        let (cur_plot, snap_plot) = match (
+            session.document.find_node("p1").unwrap(),
+            snap.find_node("p1").unwrap(),
+        ) {
+            (SceneNode::Plot(a), SceneNode::Plot(b)) => (a, b),
+            _ => panic!("expected plots"),
+        };
+        assert!(Arc::ptr_eq(&cur_plot.cached_svg, &snap_plot.cached_svg));
+
+        let (cur_mol, snap_mol) = match (
+            session.document.find_node("m1").unwrap(),
+            snap.find_node("m1").unwrap(),
+        ) {
+            (SceneNode::Mol3d(a), SceneNode::Mol3d(b)) => (a, b),
+            _ => panic!("expected mol3d"),
+        };
+        assert!(Arc::ptr_eq(&cur_mol.cached_svg, &snap_mol.cached_svg));
+
+        let json_a = session.document.to_canonical_json().unwrap();
+        let parsed = BiofigDocument::from_json(&json_a).unwrap();
+        assert_eq!(json_a, parsed.to_canonical_json().unwrap());
+    }
 }

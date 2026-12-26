@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use biofig_stats::DatasetTable;
 use serde::{Deserialize, Serialize};
 
@@ -171,6 +173,10 @@ impl EditorSession {
 
     pub fn can_redo(&self) -> bool {
         !self.redo_stack.is_empty()
+    }
+
+    pub fn undo_top(&self) -> Option<&BiofigDocument> {
+        self.undo_stack.last()
     }
 
     pub fn undo(&mut self) -> bool {
@@ -348,7 +354,8 @@ impl EditorSession {
                 author,
                 origin,
             } => {
-                if let Some(asset) = self.document.assets.get_mut(&asset_id) {
+                if let Some(asset_arc) = self.document.assets.get_mut(&asset_id) {
+                    let asset = Arc::make_mut(asset_arc);
                     asset.spdx = spdx;
                     asset.author = author;
                     asset.origin = origin;

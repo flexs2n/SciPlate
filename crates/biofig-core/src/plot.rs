@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use biofig_stats::{DatasetTable, PlotKind, PlotStyle, render_plot_svg};
 use serde::{Deserialize, Serialize};
 
@@ -10,7 +12,7 @@ pub struct PlotNode {
     pub kind: PlotKind,
     pub position: PointMm,
     pub style: PlotStyle,
-    pub cached_svg: String,
+    pub cached_svg: Arc<String>,
     pub summary_line: String,
 }
 
@@ -29,14 +31,14 @@ impl PlotNode {
             kind,
             position,
             style,
-            cached_svg: rendered.svg,
+            cached_svg: Arc::new(rendered.svg),
             summary_line: rendered.summary_line,
         }
     }
 
     pub fn rebuild_from_dataset(&mut self, dataset: &DatasetTable) {
         let rendered = render_plot_svg(dataset, self.kind, &self.style);
-        self.cached_svg = rendered.svg;
+        self.cached_svg = Arc::new(rendered.svg);
         self.summary_line = rendered.summary_line;
     }
 
