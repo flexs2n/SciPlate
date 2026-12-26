@@ -279,6 +279,124 @@ impl SceneNode {
             false
         }
     }
+
+    pub fn rotation_rad(&self) -> Option<f64> {
+        match self {
+            Self::Protein(p) => Some(p.rotation_rad),
+            Self::Icon(icon) => Some(icon.rotation_rad),
+            Self::Mol3d(mol) => Some(mol.rotation_rad),
+            Self::Antibody(ab) => Some(ab.rotation_rad),
+            Self::Shape(shape) => Some(shape.rotation_rad),
+            _ => None,
+        }
+    }
+
+    pub fn set_rotation(&mut self, rotation_rad: f64) -> bool {
+        match self {
+            Self::Protein(p) => {
+                p.rotation_rad = rotation_rad;
+                true
+            }
+            Self::Icon(icon) => {
+                icon.rotation_rad = rotation_rad;
+                true
+            }
+            Self::Mol3d(mol) => {
+                mol.rotation_rad = rotation_rad;
+                true
+            }
+            Self::Antibody(ab) => {
+                ab.rotation_rad = rotation_rad;
+                true
+            }
+            Self::Shape(shape) => {
+                shape.rotation_rad = rotation_rad;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn resize_to(&mut self, width_mm: f64, height_mm: f64) -> bool {
+        let w = width_mm.max(4.0);
+        let h = height_mm.max(4.0);
+        match self {
+            Self::Protein(p) => {
+                p.width_mm = w;
+                p.height_mm = h;
+                true
+            }
+            Self::Icon(icon) => {
+                icon.width_mm = w;
+                icon.height_mm = h;
+                true
+            }
+            Self::Mol3d(mol) => {
+                mol.width_mm = w;
+                mol.height_mm = h;
+                true
+            }
+            Self::Plot(plot) => {
+                plot.style.width_mm = w.max(36.0);
+                plot.style.height_mm = h.max(28.0);
+                true
+            }
+            Self::Shape(shape) => {
+                shape.bounds.width = w;
+                shape.bounds.height = h;
+                true
+            }
+            Self::Antibody(ab) => {
+                ab.scale = (w.max(h) / 22.0).clamp(0.3, 4.0);
+                true
+            }
+            Self::Table(tbl) => {
+                let cur_w: f64 = tbl.col_widths_mm.iter().sum::<f64>().max(1.0);
+                let cur_h: f64 = tbl.row_heights_mm.iter().sum::<f64>().max(1.0);
+                let sx = w / cur_w;
+                let sy = h / cur_h;
+                for col in &mut tbl.col_widths_mm {
+                    *col *= sx;
+                }
+                for row in &mut tbl.row_heights_mm {
+                    *row *= sy;
+                }
+                true
+            }
+            Self::RichText(txt) => {
+                let cur_h = txt.bounding_box().height.max(1.0);
+                let factor = (h / cur_h).clamp(0.4, 3.0);
+                txt.font_size_pt = (txt.font_size_pt * factor).clamp(4.0, 96.0);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn clone_with_id(&self, new_id: String, dx: f64, dy: f64) -> Self {
+        let mut cloned = self.clone();
+        match &mut cloned {
+            Self::Membrane(n) => n.id = new_id,
+            Self::ParametricBrush(n) => n.id = new_id,
+            Self::Protein(n) => {
+                n.id = new_id;
+                n.snapped_membrane_id = None;
+                n.snapped_arc_length = None;
+            }
+            Self::Icon(n) => n.id = new_id,
+            Self::Mol3d(n) => n.id = new_id,
+            Self::Plot(n) => n.id = new_id,
+            Self::Connector(n) => n.id = new_id,
+            Self::Antibody(n) => n.id = new_id,
+            Self::RichText(n) => n.id = new_id,
+            Self::CurvedText(n) => n.id = new_id,
+            Self::Table(n) => n.id = new_id,
+            Self::Shape(n) => n.id = new_id,
+            Self::ExplodedBrush(n) => n.id = new_id,
+        }
+        cloned.translate(dx, dy);
+        cloned
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -231,3 +231,112 @@ impl ArcLengthIndex {
         upper.saturating_sub(1).min(self.kurbo_segments.len() - 1)
     }
 }
+
+pub fn fit_freehand_bezier(
+    points: &[PointMm],
+    tolerance_mm: f64,
+    allow_close: bool,
+) -> Option<BezierPath> {
+    if points.len() < 2 {
+        return None;
+    }
+
+    let mut deduped = Vec::with_capacity(points.len());
+    for &pt in points {
+        if let Some(&last) = deduped.last()
+            && pt.distance_to(last) < 0.4
+        {
+            continue;
+        }
+        deduped.push(pt);
+    }
+    if deduped.len() < 2 {
+        return None;
+    }
+
+    let mut simplified = rdp_simplify(&deduped, tolerance_mm.max(0.5));
+    if simplified.len() < 2 {
+        simplified = vec![deduped[0], *deduped.last().unwrap()];
+    }
+
+    let closed = allow_close
+        && simplified.len() >= 4
+        && simplified[0].distance_to(*simplified.last().unwrap()) <= 7.0;
+    if closed {
+        simplified.pop();
+    }
+
+    let n = simplified.len();
+    if n < 2 {
+        return None;
+    }
+
+    let mut segments = Vec::with_capacity(if closed { n } else { n - 1 });
+    let seg_count = if closed { n } else { n - 1 };
+
+    for i in 0..seg_count {
+        let p_prev = if i == 0 {
+            if closed { simplified[n - 1] } else { simplified[0] }
+        } else {
+            simplified[i - 1]
+        };
+        let p0 = simplified[i];
+        let p3 = simplified[(i + 1) % n];
+        let p_next = if i + 2 < n {
+            simplified[i + 2]
+        } else if closed {
+            simplified[(i + 2) % n]
+        } else {
+            simplified[n - 1]
+        };
+
+        let t0 = Vec2Mm::new((p3.x - p_prev.x) / 6.0, (p3.y - p_prev.y) / 6.0);
+        let t1 = Vec2Mm::new((p_next.x - p0.x) / 6.0, (p_next.y - p0.y) / 6.0);
+
+        let p1 = p0.offset(t0);
+        let p2 = p3.offset(t1.scale(-1.0));
+        segments.push(CubicSegment::new(p0, p1, p2, p3));
+    }
+
+    Some(BezierPath { segments, closed })
+}
+
+fn rdp_simplify(points: &[PointMm], epsilon: f64) -> Vec<PointMm> {
+    if points.len() <= 2 {
+        return points.to_vec();
+    }
+    let start = points[0];
+    let end = points[points.len() - 1];
+    let mut max_dist = 0.0;
+    let mut split_idx = 0;
+
+    for (idx, &pt) in points.iter().enumerate().skip(1).take(points.len() - 2) {
+        let d = point_to_segment_distance(pt, start, end);
+        if d > max_dist {
+            max_dist = d;
+            split_idx = idx;
+        }
+    }
+
+    if max_dist > epsilon {
+        let mut left = rdp_simplify(&points[..=split_idx], epsilon);
+        let right = rdp_simplify(&points[split_idx..], epsilon);
+        left.pop();
+        left.extend(right);
+        left
+    } else {
+        vec![start, end]
+    }
+}
+
+fn point_to_segment_distance(p: PointMm, a: PointMm, b: PointMm) -> f64 {
+    let abx = b.x - a.x;
+    let aby = b.y - a.y;
+    let len_sq = abx * abx + aby * aby;
+    if len_sq <= 1e-12 {
+        return p.distance_to(a);
+    }
+    let t = (((p.x - a.x) * abx + (p.y - a.y) * aby) / len_sq).clamp(0.0, 1.0);
+    let proj = PointMm::new(a.x + t * abx, a.y + t * aby);
+    p.distance_to(proj)
+}

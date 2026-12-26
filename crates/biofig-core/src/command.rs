@@ -15,6 +15,28 @@ use crate::units::{JournalPreset, PointMm, RectMm};
 
 const DEFAULT_MAX_HISTORY: usize = 64;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeAlignment {
+    Left,
+    CenterX,
+    Right,
+    Top,
+    CenterY,
+    Bottom,
+    DistributeHorizontal,
+    DistributeVertical,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZOrderDirection {
+    BringToFront,
+    SendToBack,
+    BringForward,
+    SendBackward,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum EditorCommand {
@@ -96,6 +118,27 @@ pub enum EditorCommand {
         artboard_id: String,
         plot: PlotNode,
     },
+    TransformNode {
+        node_id: String,
+        width_mm: Option<f64>,
+        height_mm: Option<f64>,
+        rotation_rad: Option<f64>,
+    },
+    DuplicateNodes {
+        artboard_id: String,
+        node_ids: Vec<String>,
+        offset_x_mm: f64,
+        offset_y_mm: f64,
+    },
+    AlignNodes {
+        node_ids: Vec<String>,
+        alignment: NodeAlignment,
+    },
+    ReorderNodeZ {
+        artboard_id: String,
+        node_id: String,
+        direction: ZOrderDirection,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -157,6 +200,15 @@ impl EditorSession {
                 _ => None,
             })
             .collect()
+    }
+
+    pub fn push_undo_snapshot(&mut self) {
+        let snapshot = self.document.clone();
+        self.undo_stack.push(snapshot);
+        if self.undo_stack.len() > self.max_history {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
     }
 
     pub fn execute(&mut self, command: EditorCommand) -> bool {
@@ -370,7 +422,235 @@ impl EditorSession {
                 }
                 true
             }
+            EditorCommand::TransformNode {
+                node_id,
+                width_mm,
+                height_mm,
+                rotation_rad,
+            } => self.apply_transform_node(&node_id, width_mm, height_mm, rotation_rad),
+            EditorCommand::DuplicateNodes {
+                artboard_id,
+                node_ids,
+                offset_x_mm,
+                offset_y_mm,
+            } => {
+                let originals: Vec<SceneNode> = node_ids
+                    .iter()
+                    .filter_map(|id| self.document.find_node(id).cloned())
+                    .collect();
+                if originals.is_empty() {
+                    return false;
+                }
+                for orig in originals {
+                    let new_id = self.next_id("copy");
+                    let dup = orig.clone_with_id(new_id, offset_x_mm, offset_y_mm);
+                    self.document.add_node(&artboard_id, dup);
+                }
+                true
+            }
+            EditorCommand::AlignNodes {
+                node_ids,
+                alignment,
+            } => self.apply_align_nodes(&node_ids, alignment),
+            EditorCommand::ReorderNodeZ {
+                artboard_id,
+                node_id,
+                direction,
+            } => self.apply_reorder_z(&artboard_id, &node_id, direction),
         }
+    }
+
+    pub fn apply_transform_node(
+        &mut self,
+        node_id: &str,
+        width_mm: Option<f64>,
+        height_mm: Option<f64>,
+        rotation_rad: Option<f64>,
+    ) -> bool {
+        let mut changed = false;
+        let mut plot_rebuild_ref: Option<String> = None;
+
+        if let Some(node) = self.document.find_node_mut(node_id) {
+            if let (Some(w), Some(h)) = (width_mm, height_mm)
+                && node.resize_to(w, h)
+            {
+                changed = true;
+                if let SceneNode::Plot(plot) = node {
+                    plot_rebuild_ref = Some(plot.dataset_ref.clone());
+                }
+            }
+            if let Some(rot) = rotation_rad
+                && node.set_rotation(rot)
+            {
+                changed = true;
+            }
+        }
+
+        if let Some(ds_ref) = plot_rebuild_ref
+            && let Some(ds) = self.document.datasets.get(&ds_ref).cloned()
+            && let Some(SceneNode::Plot(plot)) = self.document.find_node_mut(node_id)
+        {
+            plot.rebuild_from_dataset(&ds);
+        }
+        changed
+    }
+
+    fn apply_align_nodes(&mut self, node_ids: &[String], alignment: NodeAlignment) -> bool {
+        let boxes: Vec<(String, RectMm)> = node_ids
+            .iter()
+            .filter_map(|id| {
+                self.document
+                    .find_node(id)
+                    .and_then(|n| n.bounding_box().map(|b| (id.clone(), b)))
+            })
+            .collect();
+        if boxes.len() < 2 {
+            return false;
+        }
+
+        match alignment {
+            NodeAlignment::Left => {
+                let min_x = boxes.iter().map(|(_, b)| b.x).fold(f64::INFINITY, f64::min);
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(min_x - b.x, 0.0);
+                    }
+                }
+            }
+            NodeAlignment::Right => {
+                let max_r = boxes
+                    .iter()
+                    .map(|(_, b)| b.x + b.width)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(max_r - (b.x + b.width), 0.0);
+                    }
+                }
+            }
+            NodeAlignment::CenterX => {
+                let min_x = boxes.iter().map(|(_, b)| b.x).fold(f64::INFINITY, f64::min);
+                let max_r = boxes
+                    .iter()
+                    .map(|(_, b)| b.x + b.width)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let target_cx = (min_x + max_r) * 0.5;
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(target_cx - (b.x + b.width * 0.5), 0.0);
+                    }
+                }
+            }
+            NodeAlignment::Top => {
+                let min_y = boxes.iter().map(|(_, b)| b.y).fold(f64::INFINITY, f64::min);
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(0.0, min_y - b.y);
+                    }
+                }
+            }
+            NodeAlignment::Bottom => {
+                let max_b = boxes
+                    .iter()
+                    .map(|(_, b)| b.y + b.height)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(0.0, max_b - (b.y + b.height));
+                    }
+                }
+            }
+            NodeAlignment::CenterY => {
+                let min_y = boxes.iter().map(|(_, b)| b.y).fold(f64::INFINITY, f64::min);
+                let max_b = boxes
+                    .iter()
+                    .map(|(_, b)| b.y + b.height)
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let target_cy = (min_y + max_b) * 0.5;
+                for (id, b) in boxes {
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(0.0, target_cy - (b.y + b.height * 0.5));
+                    }
+                }
+            }
+            NodeAlignment::DistributeHorizontal => {
+                if boxes.len() < 3 {
+                    return false;
+                }
+                let mut sorted = boxes;
+                sorted.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+                let first_cx = sorted[0].1.x + sorted[0].1.width * 0.5;
+                let last_cx = sorted[sorted.len() - 1].1.x + sorted[sorted.len() - 1].1.width * 0.5;
+                let step = (last_cx - first_cx) / (sorted.len() - 1) as f64;
+                for (idx, (id, b)) in sorted.into_iter().enumerate() {
+                    let target_cx = first_cx + step * idx as f64;
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(target_cx - (b.x + b.width * 0.5), 0.0);
+                    }
+                }
+            }
+            NodeAlignment::DistributeVertical => {
+                if boxes.len() < 3 {
+                    return false;
+                }
+                let mut sorted = boxes;
+                sorted.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+                let first_cy = sorted[0].1.y + sorted[0].1.height * 0.5;
+                let last_cy = sorted[sorted.len() - 1].1.y + sorted[sorted.len() - 1].1.height * 0.5;
+                let step = (last_cy - first_cy) / (sorted.len() - 1) as f64;
+                for (idx, (id, b)) in sorted.into_iter().enumerate() {
+                    let target_cy = first_cy + step * idx as f64;
+                    if let Some(node) = self.document.find_node_mut(&id) {
+                        node.translate(0.0, target_cy - (b.y + b.height * 0.5));
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    fn apply_reorder_z(
+        &mut self,
+        artboard_id: &str,
+        node_id: &str,
+        direction: ZOrderDirection,
+    ) -> bool {
+        let Some(board) = self
+            .document
+            .artboards
+            .iter_mut()
+            .find(|b| b.id == artboard_id)
+        else {
+            return false;
+        };
+        let Some(pos) = board.node_ids.iter().position(|id| id == node_id) else {
+            return false;
+        };
+        let len = board.node_ids.len();
+        if len <= 1 {
+            return false;
+        }
+        let item = board.node_ids.remove(pos);
+        let new_pos = match direction {
+            ZOrderDirection::BringToFront => len - 1,
+            ZOrderDirection::SendToBack => 0,
+            ZOrderDirection::BringForward => (pos + 1).min(len - 1),
+            ZOrderDirection::SendBackward => pos.saturating_sub(1),
+        };
+        board.node_ids.insert(new_pos, item);
+
+        if let Some(doc_pos) = self.document.nodes.iter().position(|n| n.id() == node_id) {
+            let node = self.document.nodes.remove(doc_pos);
+            let doc_len = self.document.nodes.len();
+            let target = match direction {
+                ZOrderDirection::BringToFront => doc_len,
+                ZOrderDirection::SendToBack => 0,
+                ZOrderDirection::BringForward => (doc_pos + 1).min(doc_len),
+                ZOrderDirection::SendBackward => doc_pos.saturating_sub(1),
+            };
+            self.document.nodes.insert(target, node);
+        }
+        true
     }
 
     fn apply_scissors_cut(&mut self, membrane_id: &str, click_point: PointMm) -> bool {

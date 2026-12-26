@@ -6,8 +6,9 @@ use biofig_core::{
     PlacedGlyph, PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
     SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
     Vec2Mm, apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
-    build_slide_deck_document, builtin_brand_kits, generate_bilayer, generate_brush_geometry,
-    list_pathway_templates, render_document_to_svg, route_connector, run_preflight,
+    build_slide_deck_document, builtin_brand_kits, fit_freehand_bezier, generate_bilayer,
+    generate_brush_geometry, list_pathway_templates, render_document_to_svg, route_connector,
+    run_preflight,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -126,6 +127,19 @@ pub fn sample_pdb_structure() -> String {
 #[wasm_bindgen]
 pub fn sample_sdf_structure() -> String {
     sample_caffeine_sdf()
+}
+
+#[wasm_bindgen]
+pub fn fit_freehand_path(
+    points_js: JsValue,
+    tolerance_mm: f64,
+    allow_close: bool,
+) -> Result<JsValue, JsValue> {
+    let pts: Vec<PointMm> = serde_wasm_bindgen::from_value(points_js)
+        .map_err(|err| JsValue::from_str(&err.to_string()))?;
+    let path = fit_freehand_bezier(&pts, tolerance_mm, allow_close)
+        .ok_or_else(|| JsValue::from_str("at least 2 distinct points required"))?;
+    serde_wasm_bindgen::to_value(&path).map_err(|err| JsValue::from_str(&err.to_string()))
 }
 
 #[wasm_bindgen]
@@ -658,6 +672,21 @@ impl WasmBiofigEditor {
 
     pub fn can_redo(&self) -> bool {
         self.session.can_redo()
+    }
+
+    pub fn begin_interactive_gesture(&mut self) {
+        self.session.push_undo_snapshot();
+    }
+
+    pub fn transform_node_live(
+        &mut self,
+        node_id: &str,
+        width_mm: Option<f64>,
+        height_mm: Option<f64>,
+        rotation_rad: Option<f64>,
+    ) -> bool {
+        self.session
+            .apply_transform_node(node_id, width_mm, height_mm, rotation_rad)
     }
 
     pub fn register_asset(&mut self, asset_js: JsValue) -> Result<(), JsValue> {

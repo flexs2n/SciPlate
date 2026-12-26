@@ -26,12 +26,16 @@ pub use brushes::{
     BeadElement, BrushGeometry, BrushKind, CellTile, HelixRung, ParametricBrushNode,
     ParametricBrushStyle, generate_brush_geometry,
 };
-pub use command::{EditorCommand, EditorSession, default_v1_showcase_document};
+pub use command::{
+    EditorCommand, EditorSession, NodeAlignment, ZOrderDirection, default_v1_showcase_document,
+};
 pub use connector::{
     AnchorPort, ArrowheadKind, ConnectorEndpoint, ConnectorNode, ConnectorStyle, PtmBadge,
     RoutedConnector, RoutingMode, port_position_and_normal, route_connector,
 };
-pub use curve::{ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample};
+pub use curve::{
+    ArcLengthIndex, BezierPath, CubicSegment, CurveProjection, CurveSample, fit_freehand_bezier,
+};
 pub use mol3d::{Mol3dNode, Mol3dSource};
 pub use plot::PlotNode;
 pub use poster::{
@@ -452,5 +456,48 @@ mod tests {
         let svg = render_document_to_svg(&session.document, None);
         assert!(svg.contains("id=\"plot_anova\""));
         assert!(run_preflight(&session.document).passed);
+    }
+
+    #[test]
+    fn fits_freehand_bezier_and_transforms_aligns_duplicates_nodes() {
+        let stroke: Vec<PointMm> = (0..25)
+            .map(|i| {
+                let x = 10.0 + i as f64 * 4.0;
+                let y = 40.0 + (i as f64 * 0.35).sin() * 12.0;
+                PointMm::new(x, y)
+            })
+            .collect();
+        let path = fit_freehand_bezier(&stroke, 1.5, false).expect("fitted bezier");
+        assert!(!path.segments.is_empty());
+        assert!(!path.closed);
+
+        let mut session = EditorSession::showcase();
+        let initial_len = session.document.nodes.len();
+        assert!(session.execute(EditorCommand::DuplicateNodes {
+            artboard_id: "board_1".to_string(),
+            node_ids: vec!["kinase_box".to_string()],
+            offset_x_mm: 12.0,
+            offset_y_mm: 8.0,
+        }));
+        assert_eq!(session.document.nodes.len(), initial_len + 1);
+        let dup_id = session.document.nodes.last().unwrap().id().to_string();
+
+        assert!(session.execute(EditorCommand::TransformNode {
+            node_id: dup_id.clone(),
+            width_mm: Some(44.0),
+            height_mm: Some(20.0),
+            rotation_rad: Some(0.5),
+        }));
+        let transformed = session.document.find_node(&dup_id).unwrap();
+        assert!((transformed.bounding_box().unwrap().width - 44.0).abs() < 1e-6);
+        assert!((transformed.rotation_rad().unwrap() - 0.5).abs() < 1e-6);
+
+        assert!(session.execute(EditorCommand::AlignNodes {
+            node_ids: vec!["kinase_box".to_string(), dup_id.clone()],
+            alignment: NodeAlignment::Left,
+        }));
+        let b1 = session.document.find_node("kinase_box").unwrap().bounding_box().unwrap();
+        let b2 = session.document.find_node(&dup_id).unwrap().bounding_box().unwrap();
+        assert!((b1.x - b2.x).abs() < 1e-6);
     }
 }
