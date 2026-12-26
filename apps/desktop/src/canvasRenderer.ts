@@ -17,6 +17,7 @@ import {
   type RectMm,
   type RichTextNode,
   type ShapeNode,
+  type SnapGuide,
   type StudioTool,
   type TableNode,
 } from './types';
@@ -42,6 +43,7 @@ export interface StudioRenderOptions {
   marqueeRect?: RectMm | null;
   freehandPoints?: PointMm[] | null;
   connectorDraft?: ConnectorDraftOverlay | null;
+  snapGuides?: SnapGuide[] | null;
 }
 
 export function renderStudioDocument(
@@ -194,6 +196,55 @@ export function renderStudioDocument(
         if (options.selectedIds.size === 1) {
           drawTransformGizmo(ctx, rect);
         }
+        ctx.restore();
+      }
+    }
+  }
+
+  if (options.snapGuides && options.snapGuides.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#EC4899';
+    ctx.lineWidth = 0.35;
+    ctx.setLineDash([1.6, 1.0]);
+    for (const guide of options.snapGuides) {
+      ctx.beginPath();
+      if (guide.orientation === 'vertical') {
+        ctx.moveTo(guide.positionMm, guide.startMm);
+        ctx.lineTo(guide.positionMm, guide.endMm);
+      } else {
+        ctx.moveTo(guide.startMm, guide.positionMm);
+        ctx.lineTo(guide.endMm, guide.positionMm);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (doc.groups && doc.groups.length > 0) {
+    for (const group of doc.groups) {
+      if (!group.node_ids.some((id) => options.selectedIds.has(id))) {
+        continue;
+      }
+      let gx1 = Infinity;
+      let gy1 = Infinity;
+      let gx2 = -Infinity;
+      let gy2 = -Infinity;
+      for (const id of group.node_ids) {
+        const b = frame.bounds[id];
+        if (!b) {
+          continue;
+        }
+        gx1 = Math.min(gx1, b.x);
+        gy1 = Math.min(gy1, b.y);
+        gx2 = Math.max(gx2, b.x + b.width);
+        gy2 = Math.max(gy2, b.y + b.height);
+      }
+      if (Number.isFinite(gx1)) {
+        ctx.save();
+        ctx.strokeStyle = '#14B8A6';
+        ctx.lineWidth = 0.45;
+        ctx.setLineDash([2.2, 1.2]);
+        ctx.strokeRect(gx1 - 2.0, gy1 - 2.0, gx2 - gx1 + 4.0, gy2 - gy1 + 4.0);
         ctx.restore();
       }
     }

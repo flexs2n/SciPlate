@@ -10,7 +10,10 @@ use crate::connector::{ArrowheadKind, AnchorPort, ConnectorEndpoint, ConnectorNo
 use crate::curve::{ArcLengthIndex, BezierPath, CubicSegment};
 use crate::plot::PlotNode;
 use crate::poster::{PosterOrientation, reflow_poster_artboard};
-use crate::schema::{Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, DocumentMeta, ExplodedBrushNode, SceneNode, ShapeNode};
+use crate::schema::{
+    Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, DocumentMeta, ExplodedBrushNode,
+    NodeGroup, SceneNode, ShapeNode,
+};
 use crate::subicon::{EraserStroke, SubIconOverride};
 use crate::text_table::{CurvedTextNode, RichTextNode, TableCell, TableNode, TextAlign, TextSpan};
 use crate::units::{JournalPreset, PointMm, RectMm};
@@ -140,6 +143,13 @@ pub enum EditorCommand {
         artboard_id: String,
         node_id: String,
         direction: ZOrderDirection,
+    },
+    GroupNodes {
+        name: Option<String>,
+        node_ids: Vec<String>,
+    },
+    UngroupNodes {
+        group_id: String,
     },
 }
 
@@ -464,6 +474,34 @@ impl EditorSession {
                 node_id,
                 direction,
             } => self.apply_reorder_z(&artboard_id, &node_id, direction),
+            EditorCommand::GroupNodes { name, node_ids } => {
+                let mut unique = Vec::new();
+                for id in node_ids {
+                    if self.document.find_node(&id).is_some() && !unique.contains(&id) {
+                        unique.push(id);
+                    }
+                }
+                if unique.len() < 2 {
+                    return false;
+                }
+                for group in &mut self.document.groups {
+                    group.node_ids.retain(|id| !unique.contains(id));
+                }
+                self.document.groups.retain(|g| g.node_ids.len() >= 2);
+                let id = self.next_id("group");
+                let group_name = name.unwrap_or_else(|| format!("Group {}", self.document.groups.len() + 1));
+                self.document.groups.push(NodeGroup {
+                    id,
+                    name: group_name,
+                    node_ids: unique,
+                });
+                true
+            }
+            EditorCommand::UngroupNodes { group_id } => {
+                let before = self.document.groups.len();
+                self.document.groups.retain(|g| g.id != group_id);
+                self.document.groups.len() != before
+            }
         }
     }
 

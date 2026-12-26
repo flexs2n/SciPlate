@@ -1,4 +1,201 @@
-import type { BiofigDocument, CanvasFrame, PointMm, RectMm } from './types';
+import type {
+  Artboard,
+  BiofigDocument,
+  CanvasFrame,
+  NodeGroup,
+  PointMm,
+  RectMm,
+  SnapGuide,
+  TableNode,
+} from './types';
+
+export interface TableCellHit {
+  nodeId: string;
+  row: number;
+  col: number;
+  rectMm: RectMm;
+  text: string;
+}
+
+export function hitTestTableCell(node: TableNode, point: PointMm): TableCellHit | null {
+  let y = node.position.y;
+  for (let r = 0; r < node.row_heights_mm.length; r++) {
+    const rh = node.row_heights_mm[r];
+    let x = node.position.x;
+    for (let c = 0; c < node.col_widths_mm.length; c++) {
+      const cw = node.col_widths_mm[c];
+      if (point.x >= x && point.x <= x + cw && point.y >= y && point.y <= y + rh) {
+        const existing = node.cells.find(
+          (cell) =>
+            r >= cell.row &&
+            r < cell.row + Math.max(1, cell.row_span) &&
+            c >= cell.col &&
+            c < cell.col + Math.max(1, cell.col_span)
+        );
+        return {
+          nodeId: node.id,
+          row: existing ? existing.row : r,
+          col: existing ? existing.col : c,
+          rectMm: { x, y, width: cw, height: rh },
+          text: existing?.text ?? '',
+        };
+      }
+      x += cw;
+    }
+    y += rh;
+  }
+  return null;
+}
+
+export function expandGroupSelection(doc: BiofigDocument, ids: string[]): string[] {
+  const groups = doc.groups ?? [];
+  const expanded = new Set<string>();
+  for (const id of ids) {
+    const group = groups.find((g) => g.node_ids.includes(id));
+    if (group) {
+      for (const member of group.node_ids) {
+        expanded.add(member);
+      }
+    } else {
+      expanded.add(id);
+    }
+  }
+  return Array.from(expanded);
+}
+
+export function findGroupForSelection(doc: BiofigDocument, ids: string[]): NodeGroup | null {
+  if (ids.length === 0) {
+    return null;
+  }
+  const groups = doc.groups ?? [];
+  const firstGroup = groups.find((g) => g.node_ids.includes(ids[0]));
+  if (!firstGroup) {
+    return null;
+  }
+  const allInGroup = ids.every((id) => firstGroup.node_ids.includes(id));
+  return allInGroup ? firstGroup : null;
+}
+
+export function computeSmartSnap(
+  doc: BiofigDocument,
+  initialBounds: Record<string, RectMm>,
+  movingIds: string[],
+  rawDx: number,
+  rawDy: number,
+  artboard: Artboard | undefined,
+  visibleNodeIds: Set<string>,
+  thresholdMm = 2.0
+): { dx: number; dy: number; guides: SnapGuide[] } {
+  const movingSet = new Set(movingIds);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const id of movingIds) {
+    const b = initialBounds[id];
+    if (!b) {
+      continue;
+    }
+    minX = Math.min(minX, b.x + rawDx);
+    minY = Math.min(minY, b.y + rawDy);
+    maxX = Math.max(maxX, b.x + b.width + rawDx);
+    maxY = Math.max(maxY, b.y + b.height + rawDy);
+  }
+  if (!Number.isFinite(minX)) {
+    return { dx: rawDx, dy: rawDy, guides: [] };
+  }
+
+  const mLeft = minX;
+  const mCx = (minX + maxX) * 0.5;
+  const mRight = maxX;
+  const mTop = minY;
+  const mCy = (minY + maxY) * 0.5;
+  const mBottom = maxY;
+
+  const xTargets: Array<{ pos: number; startY: number; endY: number }> = [];
+  const yTargets: Array<{ pos: number; startX: number; endX: number }> = [];
+
+  if (artboard) {
+    xTargets.push({ pos: artboard.width_mm * 0.5, startY: 0, endY: artboard.height_mm });
+    yTargets.push({ pos: artboard.height_mm * 0.5, startX: 0, endX: artboard.width_mm });
+  }
+
+  for (const node of doc.nodes) {
+    if (movingSet.has(node.id) || node.node_type === 'connector') {
+      continue;
+    }
+    if (visibleNodeIds.size > 0 && !visibleNodeIds.has(node.id)) {
+      continue;
+    }
+    const b = initialBounds[node.id];
+    if (!b) {
+      continue;
+    }
+    xTargets.push(
+      { pos: b.x, startY: b.y, endY: b.y + b.height },
+      { pos: b.x + b.width * 0.5, startY: b.y, endY: b.y + b.height },
+      { pos: b.x + b.width, startY: b.y, endY: b.y + b.height }
+    );
+    yTargets.push(
+      { pos: b.y, startX: b.x, endX: b.x + b.width },
+      { pos: b.y + b.height * 0.5, startX: b.x, endX: b.x + b.width },
+      { pos: b.y + b.height, startX: b.x, endX: b.x + b.width }
+    );
+  }
+
+  let bestSnapX = 0;
+  let bestAbsX = thresholdMm + 1e-6;
+  let bestGuideX: SnapGuide | null = null;
+  for (const mX of [mLeft, mCx, mRight]) {
+    for (const target of xTargets) {
+      const diff = target.pos - mX;
+      const absDiff = Math.abs(diff);
+      if (absDiff < bestAbsX) {
+        bestAbsX = absDiff;
+        bestSnapX = diff;
+        bestGuideX = {
+          orientation: 'vertical',
+          positionMm: target.pos,
+          startMm: Math.min(mTop, target.startY) - 4,
+          endMm: Math.max(mBottom, target.endY) + 4,
+        };
+      }
+    }
+  }
+
+  let bestSnapY = 0;
+  let bestAbsY = thresholdMm + 1e-6;
+  let bestGuideY: SnapGuide | null = null;
+  for (const mY of [mTop, mCy, mBottom]) {
+    for (const target of yTargets) {
+      const diff = target.pos - mY;
+      const absDiff = Math.abs(diff);
+      if (absDiff < bestAbsY) {
+        bestAbsY = absDiff;
+        bestSnapY = diff;
+        bestGuideY = {
+          orientation: 'horizontal',
+          positionMm: target.pos,
+          startMm: Math.min(mLeft, target.startX) - 4,
+          endMm: Math.max(mRight, target.endX) + 4,
+        };
+      }
+    }
+  }
+
+  const guides: SnapGuide[] = [];
+  if (bestGuideX) {
+    guides.push(bestGuideX);
+  }
+  if (bestGuideY) {
+    guides.push(bestGuideY);
+  }
+  return {
+    dx: rawDx + bestSnapX,
+    dy: rawDy + bestSnapY,
+    guides,
+  };
+}
 
 export interface ControlHandleHit {
   membraneId: string;

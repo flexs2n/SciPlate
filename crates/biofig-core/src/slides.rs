@@ -121,6 +121,7 @@ pub fn build_conference_poster_document(
         slide_master: None,
         assets: std::collections::BTreeMap::new(),
         datasets: std::collections::BTreeMap::new(),
+        groups: Vec::new(),
         nodes: Vec::new(),
     };
 
@@ -412,6 +413,7 @@ pub fn build_slide_deck_document(aspect: SlideAspectRatio) -> BiofigDocument {
         slide_master: Some(master),
         assets: std::collections::BTreeMap::new(),
         datasets: std::collections::BTreeMap::new(),
+        groups: Vec::new(),
         nodes: Vec::new(),
     };
 

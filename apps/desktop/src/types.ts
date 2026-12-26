@@ -478,6 +478,19 @@ export interface Artboard {
   poster_layout?: PosterGridLayout | null;
 }
 
+export interface NodeGroup {
+  id: string;
+  name: string;
+  node_ids: string[];
+}
+
+export interface SnapGuide {
+  orientation: 'vertical' | 'horizontal';
+  positionMm: number;
+  startMm: number;
+  endMm: number;
+}
+
 export interface BiofigDocument {
   schema_version: string;
   document_mode: 'illustration' | 'poster' | 'slides';
@@ -492,6 +505,7 @@ export interface BiofigDocument {
   slide_master?: SlideMasterConfig | null;
   assets: Record<string, EmbeddedAsset>;
   datasets?: Record<string, DatasetTable>;
+  groups?: NodeGroup[];
   nodes: SceneNode[];
 }
 

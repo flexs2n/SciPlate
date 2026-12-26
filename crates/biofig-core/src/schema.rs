@@ -400,6 +400,13 @@ impl SceneNode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeGroup {
+    pub id: String,
+    pub name: String,
+    pub node_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BiofigDocument {
     pub schema_version: String,
@@ -411,6 +418,8 @@ pub struct BiofigDocument {
     pub assets: BTreeMap<String, Arc<EmbeddedAsset>>,
     #[serde(default)]
     pub datasets: BTreeMap<String, Arc<DatasetTable>>,
+    #[serde(default)]
+    pub groups: Vec<NodeGroup>,
     pub nodes: Vec<SceneNode>,
 }
 
@@ -440,8 +449,31 @@ impl BiofigDocument {
             slide_master: None,
             assets: BTreeMap::new(),
             datasets: BTreeMap::new(),
+            groups: Vec::new(),
             nodes: Vec::new(),
         }
+    }
+
+    pub fn group_for_node(&self, node_id: &str) -> Option<&NodeGroup> {
+        self.groups
+            .iter()
+            .find(|g| g.node_ids.iter().any(|id| id == node_id))
+    }
+
+    pub fn expand_selection_with_groups(&self, node_ids: &[String]) -> Vec<String> {
+        let mut expanded = Vec::new();
+        for id in node_ids {
+            if let Some(group) = self.group_for_node(id) {
+                for member in &group.node_ids {
+                    if !expanded.contains(member) {
+                        expanded.push(member.clone());
+                    }
+                }
+            } else if !expanded.contains(id) {
+                expanded.push(id.clone());
+            }
+        }
+        expanded
     }
 
     pub fn add_node(&mut self, artboard_id: &str, node: SceneNode) {
@@ -470,6 +502,10 @@ impl BiofigDocument {
         for board in &mut self.artboards {
             board.node_ids.retain(|id| id != node_id);
         }
+        for group in &mut self.groups {
+            group.node_ids.retain(|id| id != node_id);
+        }
+        self.groups.retain(|g| g.node_ids.len() >= 2);
         Some(removed)
     }
 

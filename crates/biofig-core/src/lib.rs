@@ -49,8 +49,8 @@ pub use preflight::{
 };
 pub use schema::{
     Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
-    DocumentMode, EmbeddedAsset, ExplodedBrushNode, LicensePolicy, SCHEMA_VERSION, SceneNode,
-    ShapeNode,
+    DocumentMode, EmbeddedAsset, ExplodedBrushNode, LicensePolicy, NodeGroup, SCHEMA_VERSION,
+    SceneNode, ShapeNode,
 };
 pub use slides::{
     SlideAspectRatio, SlideMasterConfig, build_conference_poster_document,
@@ -693,5 +693,37 @@ mod tests {
         let json_a = session.document.to_canonical_json().unwrap();
         let parsed = BiofigDocument::from_json(&json_a).unwrap();
         assert_eq!(json_a, parsed.to_canonical_json().unwrap());
+    }
+
+    #[test]
+    fn groups_and_ungroups_nodes_with_undo_and_cleanup() {
+        let mut session = EditorSession::showcase();
+        assert!(session.document.groups.is_empty());
+
+        assert!(session.execute(EditorCommand::GroupNodes {
+            name: Some("Kinase Cluster".to_string()),
+            node_ids: vec!["kinase_box".to_string(), "kinase_label".to_string()],
+        }));
+        assert_eq!(session.document.groups.len(), 1);
+        let gid = session.document.groups[0].id.clone();
+        assert_eq!(
+            session
+                .document
+                .expand_selection_with_groups(&["kinase_box".to_string()]),
+            vec!["kinase_box".to_string(), "kinase_label".to_string()]
+        );
+
+        assert!(session.execute(EditorCommand::UngroupNodes {
+            group_id: gid.clone(),
+        }));
+        assert!(session.document.groups.is_empty());
+
+        assert!(session.undo());
+        assert_eq!(session.document.groups.len(), 1);
+
+        assert!(session.execute(EditorCommand::RemoveNodes {
+            node_ids: vec!["kinase_label".to_string()],
+        }));
+        assert!(session.document.groups.is_empty());
     }
 }

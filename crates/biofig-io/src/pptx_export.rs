@@ -166,6 +166,7 @@ fn render_artwork_overlay(
         slide_master: None,
         assets: doc.assets.clone(),
         datasets: doc.datasets.clone(),
+        groups: Vec::new(),
         nodes: artwork_nodes,
     };
 

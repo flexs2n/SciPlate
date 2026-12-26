@@ -26,14 +26,19 @@ import {
   type ConnectorDraftOverlay,
 } from './canvasRenderer';
 import {
+  computeSmartSnap,
+  expandGroupSelection,
+  findGroupForSelection,
   findNearestMembrane,
   hitTestControlHandle,
   hitTestMarquee,
   hitTestNode,
+  hitTestTableCell,
   hitTestTransformHandle,
   type ControlHandleHit,
   type TransformHandleHit,
 } from './hitTest';
+import { applyTextChangeToSpans, toggleFormatOnRange, type SpanFormatAction } from './richTextEdit';
 import {
   exportNativeFigure,
   isTauriRuntime,
@@ -63,8 +68,11 @@ import type {
   RectMm,
   RichTextNode,
   SceneNode,
+  SnapGuide,
   StudioTool,
+  TableNode,
   TemplateInfo,
+  TextSpan,
 } from './types';
 
 type LeftTab = 'tools' | 'icons' | 'templates' | 'symbols';
@@ -80,14 +88,34 @@ type DragState =
   | { kind: 'connect'; sourceId: string; from: PointMm; to: PointMm; targetId: string | null }
   | { kind: 'handle'; hit: ControlHandleHit }
   | { kind: 'protein'; id: string }
-  | { kind: 'node'; id: string; lastMm: PointMm }
+  | {
+      kind: 'node';
+      id: string;
+      movingIds: string[];
+      startMm: PointMm;
+      appliedDx: number;
+      appliedDy: number;
+      initialBounds: Record<string, RectMm>;
+    }
   | { kind: 'eraser'; nodeId: string; strokeId: string; points: PointMm[] };
 
 interface InlineTextEditState {
   nodeId: string;
+  spans: TextSpan[];
+  leftPx: number;
+  topPx: number;
+  fontSizePx: number;
+}
+
+interface InlineTableCellEditState {
+  nodeId: string;
+  row: number;
+  col: number;
   text: string;
   leftPx: number;
   topPx: number;
+  widthPx: number;
+  heightPx: number;
   fontSizePx: number;
 }
 
@@ -103,6 +131,8 @@ export function App() {
   const marqueeRectRef = useRef<RectMm | null>(null);
   const freehandPointsRef = useRef<PointMm[] | null>(null);
   const connectorDraftRef = useRef<ConnectorDraftOverlay | null>(null);
+  const snapGuidesRef = useRef<SnapGuide[]>([]);
+  const inlineTextInputRef = useRef<HTMLInputElement | null>(null);
   const clipboardIdsRef = useRef<string[]>([]);
   const iconImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const iconFingerprintsRef = useRef<Map<string, string>>(new Map());
@@ -124,6 +154,9 @@ export function App() {
   const [droppedDataset, setDroppedDataset] = useState<DatasetTable | null>(null);
   const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
   const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
+  const [inlineTableEdit, setInlineTableEdit] = useState<InlineTableCellEditState | null>(null);
+  const [templateCategory, setTemplateCategory] = useState<string>('All');
+  const [templateQuery, setTemplateQuery] = useState<string>('');
   const [connectorArrow, setConnectorArrow] = useState<
     'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
   >('activation_arrow');
@@ -269,6 +302,7 @@ export function App() {
             marqueeRect: marqueeRectRef.current,
             freehandPoints: freehandPointsRef.current,
             connectorDraft: connectorDraftRef.current,
+            snapGuides: snapGuidesRef.current,
           }
         );
         ctx2.restore();
@@ -301,6 +335,7 @@ export function App() {
         marqueeRect: marqueeRectRef.current,
         freehandPoints: freehandPointsRef.current,
         connectorDraft: connectorDraftRef.current,
+        snapGuides: snapGuidesRef.current,
       });
       ctx.restore();
     },
@@ -414,7 +449,7 @@ export function App() {
         event.preventDefault();
         return;
       }
-      if (isTypingTarget(event.target) || molModalOpen || graphModalOpen || inlineTextEdit) {
+      if (isTypingTarget(event.target) || molModalOpen || graphModalOpen || inlineTextEdit || inlineTableEdit) {
         return;
       }
       const editor = editorRef.current;
@@ -473,6 +508,32 @@ export function App() {
           `Duplicated ${selectedIds.length} node(s)`
         );
         return;
+      }
+      if (mod && lower === 'g' && !event.shiftKey && selectedIds.length >= 2) {
+        event.preventDefault();
+        execute(
+          {
+            command: 'group_nodes',
+            name: null,
+            node_ids: selectedIds,
+          },
+          `Grouped ${selectedIds.length} node(s)`
+        );
+        return;
+      }
+      if (mod && lower === 'g' && event.shiftKey && doc && selectedIds.length > 0) {
+        const activeGroup = findGroupForSelection(doc, selectedIds);
+        if (activeGroup) {
+          event.preventDefault();
+          execute(
+            {
+              command: 'ungroup_nodes',
+              group_id: activeGroup.id,
+            },
+            `Ungrouped ${activeGroup.name}`
+          );
+          return;
+        }
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length > 0) {
         event.preventDefault();
@@ -542,8 +603,10 @@ export function App() {
     };
   }, [
     activeArtboardId,
+    doc,
     execute,
     graphModalOpen,
+    inlineTableEdit,
     inlineTextEdit,
     molModalOpen,
     refreshView,
@@ -761,6 +824,9 @@ export function App() {
     if (inlineTextEdit) {
       commitInlineTextEdit();
     }
+    if (inlineTableEdit) {
+      commitInlineTableEdit();
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const pt = clientToArtboardMm(
       event.clientX,
@@ -871,19 +937,28 @@ export function App() {
 
     const hitId = hitTestNode(doc, frame, pt, visibleIds);
     if (hitId) {
-      const alreadySelected = selectedIds.includes(hitId);
+      const grouped = event.altKey ? [hitId] : expandGroupSelection(doc, [hitId]);
+      const alreadySelected = grouped.every((id) => selectedIds.includes(id));
       const nextSelection = event.shiftKey
-        ? Array.from(new Set([...selectedIds, hitId]))
+        ? Array.from(new Set([...selectedIds, ...grouped]))
         : alreadySelected
           ? selectedIds
-          : [hitId];
+          : grouped;
       setSelectedIds(nextSelection);
       editor.begin_interactive_gesture();
       const hitNode = doc.nodes.find((n) => n.id === hitId);
       if (hitNode?.node_type === 'protein' && nextSelection.length === 1) {
         dragRef.current = { kind: 'protein', id: hitId };
       } else {
-        dragRef.current = { kind: 'node', id: hitId, lastMm: pt };
+        dragRef.current = {
+          kind: 'node',
+          id: hitId,
+          movingIds: nextSelection.length > 0 ? nextSelection : [hitId],
+          startMm: pt,
+          appliedDx: 0,
+          appliedDy: 0,
+          initialBounds: { ...frame.bounds },
+        };
       }
       event.currentTarget.setPointerCapture(event.pointerId);
       refreshView(tool, nextSelection);
@@ -999,10 +1074,28 @@ export function App() {
       editor.move_protein_with_snap(drag.id, pt.x, pt.y);
       refreshView();
     } else if (drag.kind === 'node') {
-      const dx = pt.x - drag.lastMm.x;
-      const dy = pt.y - drag.lastMm.y;
-      drag.lastMm = pt;
-      editor.translate_nodes_live(selectedIds.length > 0 ? selectedIds : [drag.id], dx, dy);
+      const rawDx = pt.x - drag.startMm.x;
+      const rawDy = pt.y - drag.startMm.y;
+      const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+      const visibleIds = new Set(board?.node_ids ?? []);
+      const snapped = event.altKey
+        ? { dx: rawDx, dy: rawDy, guides: [] }
+        : computeSmartSnap(
+            doc,
+            drag.initialBounds,
+            drag.movingIds,
+            rawDx,
+            rawDy,
+            board,
+            visibleIds,
+            2.0
+          );
+      const stepDx = snapped.dx - drag.appliedDx;
+      const stepDy = snapped.dy - drag.appliedDy;
+      drag.appliedDx = snapped.dx;
+      drag.appliedDy = snapped.dy;
+      snapGuidesRef.current = snapped.guides;
+      editor.translate_nodes_live(drag.movingIds, stepDx, stepDy);
       refreshView();
     } else if (drag.kind === 'eraser') {
       const target = doc.nodes.find((n) => n.id === drag.nodeId);
@@ -1021,6 +1114,10 @@ export function App() {
     const drag = dragRef.current;
     dragRef.current = null;
     const editor = editorRef.current;
+    if (snapGuidesRef.current.length > 0) {
+      snapGuidesRef.current = [];
+      refreshView();
+    }
 
     if (drag?.kind === 'marquee') {
       const box = marqueeRectRef.current;
@@ -1116,30 +1213,124 @@ export function App() {
       (n): n is RichTextNode => n.id === inlineTextEdit.nodeId && n.node_type === 'rich_text'
     );
     if (target) {
-      const trimmed = inlineTextEdit.text.trim();
-      if (trimmed.length > 0) {
+      const plain = inlineTextEdit.spans.map((s) => s.text).join('').trim();
+      if (plain.length > 0) {
         execute(
           {
             command: 'replace_node',
             node: {
               ...target,
-              spans: [
-                {
-                  text: trimmed,
-                  bold: target.spans[0]?.bold ?? false,
-                  italic: target.spans[0]?.italic ?? false,
-                  script: 'normal',
-                  color: null,
-                  hyperlink: null,
-                },
-              ],
+              spans: inlineTextEdit.spans,
             },
           },
-          `Updated text in ${target.id}`
+          `Updated rich text in ${target.id}`
         );
       }
     }
     setInlineTextEdit(null);
+  };
+
+  const applyInlineSpanFormat = (action: SpanFormatAction) => {
+    if (!inlineTextEdit) {
+      return;
+    }
+    const input = inlineTextInputRef.current;
+    const start = input?.selectionStart ?? 0;
+    const end = input?.selectionEnd ?? 0;
+    const nextSpans = toggleFormatOnRange(inlineTextEdit.spans, start, end, action);
+    setInlineTextEdit({ ...inlineTextEdit, spans: nextSpans });
+    requestAnimationFrame(() => {
+      if (input) {
+        input.focus();
+        input.setSelectionRange(start, end);
+      }
+    });
+  };
+
+  const openTableCellEditorAt = (node: TableNode, row: number, col: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !doc) {
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    let x = node.position.x;
+    for (let c = 0; c < col && c < node.col_widths_mm.length; c++) {
+      x += node.col_widths_mm[c];
+    }
+    let y = node.position.y;
+    for (let r = 0; r < row && r < node.row_heights_mm.length; r++) {
+      y += node.row_heights_mm[r];
+    }
+    const w = node.col_widths_mm[col] ?? 20;
+    const h = node.row_heights_mm[row] ?? 7;
+    const screen = artboardMmToCanvasPx(
+      { x, y },
+      rect.width,
+      rect.height,
+      doc,
+      activeArtboardId,
+      zoom,
+      panMmRef.current
+    );
+    const existing = node.cells.find((c) => c.row === row && c.col === col);
+    setInlineTableEdit({
+      nodeId: node.id,
+      row,
+      col,
+      text: existing?.text ?? '',
+      leftPx: screen.x,
+      topPx: screen.y,
+      widthPx: Math.max(64, w * screen.scale),
+      heightPx: Math.max(24, h * screen.scale),
+      fontSizePx: Math.max(11, node.font_size_pt * (25.4 / 72) * screen.scale),
+    });
+  };
+
+  const commitInlineTableEdit = (advanceNext = false) => {
+    if (!inlineTableEdit || !doc) {
+      return;
+    }
+    const target = doc.nodes.find(
+      (n): n is TableNode => n.id === inlineTableEdit.nodeId && n.node_type === 'table'
+    );
+    if (target) {
+      const nextCells = target.cells.map((c) => ({ ...c }));
+      const idx = nextCells.findIndex(
+        (c) => c.row === inlineTableEdit.row && c.col === inlineTableEdit.col
+      );
+      if (idx >= 0) {
+        nextCells[idx].text = inlineTableEdit.text;
+      } else {
+        nextCells.push({
+          row: inlineTableEdit.row,
+          col: inlineTableEdit.col,
+          row_span: 1,
+          col_span: 1,
+          text: inlineTableEdit.text,
+          bold: inlineTableEdit.row === 0,
+          background_color: inlineTableEdit.row === 0 ? target.header_bg_color : null,
+          align: inlineTableEdit.col === 0 ? 'left' : 'right',
+        });
+      }
+      const updatedTable: TableNode = { ...target, cells: nextCells };
+      execute(
+        { command: 'replace_node', node: updatedTable },
+        `Updated cell (${inlineTableEdit.row + 1}, ${inlineTableEdit.col + 1}) in ${target.id}`
+      );
+      if (advanceNext) {
+        let nextCol = inlineTableEdit.col + 1;
+        let nextRow = inlineTableEdit.row;
+        if (nextCol >= target.col_widths_mm.length) {
+          nextCol = 0;
+          nextRow += 1;
+        }
+        if (nextRow < target.row_heights_mm.length) {
+          openTableCellEditorAt(updatedTable, nextRow, nextCol);
+          return;
+        }
+      }
+    }
+    setInlineTableEdit(null);
   };
 
   const placeRegistryIcon = (record: IconRecord) => {
@@ -1448,11 +1639,16 @@ export function App() {
       );
       setInlineTextEdit({
         nodeId: node.id,
-        text: node.spans.map((s) => s.text).join(''),
+        spans: node.spans.map((s) => ({ ...s })),
         leftPx: screenPos.x,
         topPx: screenPos.y,
         fontSizePx: Math.max(12, node.font_size_pt * (25.4 / 72) * screenPos.scale),
       });
+    } else if (node && node.node_type === 'table') {
+      const cellHit = hitTestTableCell(node, pt);
+      if (cellHit) {
+        openTableCellEditorAt(node, cellHit.row, cellHit.col);
+      }
     }
   };
 
@@ -1898,7 +2094,7 @@ export function App() {
                 )}
 
                 <div className="rounded border border-slate-800 bg-slate-950/60 p-2 text-[10px] leading-relaxed text-slate-400">
-                  Drag empty canvas for marquee select · Space+drag or Middle-click to pan · Wheel to zoom · Double-click text/3D/plot to edit · Ctrl+D duplicate · Arrows nudge
+                  Drag empty canvas for marquee select · Drag nodes for smart snap guides (Alt bypasses) · Ctrl+G / Ctrl+Shift+G group · Double-click text/table/3D/plot to edit · Ctrl+D duplicate · Arrows nudge
                 </div>
 
                 <label className="flex items-center gap-2 text-slate-300">
@@ -1985,29 +2181,74 @@ export function App() {
 
             {leftTab === 'templates' && (
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="font-semibold uppercase tracking-wider text-slate-400">
-                    Open Pathway Templates
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold uppercase tracking-wider text-slate-400">
+                      Wet-Lab Templates ({templates.length})
+                    </span>
                   </div>
-                  {templates.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => {
-                        editorRef.current?.load_template(tpl.id);
-                        setSelectedIds([]);
-                        setStatusMessage(`Loaded template: ${tpl.name}`);
-                        refreshView(tool, []);
-                      }}
-                      className="w-full rounded border border-slate-800 bg-slate-800/70 p-2 text-left hover:border-sky-500/50 hover:bg-slate-800"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-100">{tpl.name}</span>
-                        <span className="text-[10px] text-sky-300">{tpl.category}</span>
-                      </div>
-                      <p className="mt-1 text-[10px] text-slate-400">{tpl.description}</p>
-                    </button>
-                  ))}
+                  <input
+                    type="search"
+                    data-testid="template-search"
+                    value={templateQuery}
+                    onChange={(e) => setTemplateQuery(e.target.value)}
+                    placeholder="Filter templates (CRISPR, ELISA, synapse...)"
+                    className="w-full rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-100 placeholder-slate-400"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {['All', ...Array.from(new Set(templates.map((t) => t.category)))].map(
+                      (cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setTemplateCategory(cat)}
+                          className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                            templateCategory === cat
+                              ? 'bg-sky-500/30 text-sky-200'
+                              : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {templates
+                      .filter((tpl) => {
+                        const catOk =
+                          templateCategory === 'All' || tpl.category === templateCategory;
+                        const q = templateQuery.trim().toLowerCase();
+                        const qOk =
+                          q.length === 0 ||
+                          `${tpl.name} ${tpl.category} ${tpl.description}`
+                            .toLowerCase()
+                            .includes(q);
+                        return catOk && qOk;
+                      })
+                      .map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          data-testid={`tpl-${tpl.id}`}
+                          onClick={() => {
+                            editorRef.current?.load_template(tpl.id);
+                            setSelectedIds([]);
+                            setStatusMessage(`Loaded template: ${tpl.name}`);
+                            refreshView(tool, []);
+                          }}
+                          className="w-full rounded border border-slate-800 bg-slate-800/70 p-2 text-left hover:border-sky-500/50 hover:bg-slate-800"
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold text-slate-100">{tpl.name}</span>
+                            <span className="shrink-0 text-[10px] text-sky-300">
+                              {tpl.category}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[10px] text-slate-400">{tpl.description}</p>
+                        </button>
+                      ))}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 border-t border-slate-800 pt-3">
@@ -2118,30 +2359,149 @@ export function App() {
               className="h-full w-full touch-none"
             />
             {inlineTextEdit && (
+              <div
+                style={{
+                  left: `${inlineTextEdit.leftPx}px`,
+                  top: `${Math.max(4, inlineTextEdit.topPx - 36)}px`,
+                }}
+                className="absolute z-30 flex flex-col gap-1 rounded-md border border-sky-400 bg-slate-900/95 p-1.5 shadow-xl"
+              >
+                <div className="flex items-center gap-1 text-[11px]">
+                  <button
+                    type="button"
+                    data-testid="fmt-bold"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyInlineSpanFormat('bold');
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-bold text-slate-100 hover:bg-slate-700"
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="fmt-italic"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyInlineSpanFormat('italic');
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 italic text-slate-100 hover:bg-slate-700"
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="fmt-sub"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyInlineSpanFormat('subscript');
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-100 hover:bg-slate-700"
+                  >
+                    x<sub>2</sub>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="fmt-sup"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyInlineSpanFormat('superscript');
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-100 hover:bg-slate-700"
+                  >
+                    x<sup>2</sup>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="fmt-done"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      commitInlineTextEdit();
+                    }}
+                    className="ml-auto rounded bg-teal-500 px-2 py-0.5 font-semibold text-slate-950 hover:bg-teal-400"
+                  >
+                    Apply
+                  </button>
+                </div>
+                <input
+                  ref={inlineTextInputRef}
+                  type="text"
+                  autoFocus
+                  data-testid="inline-text-editor"
+                  value={inlineTextEdit.spans.map((s) => s.text).join('')}
+                  onChange={(e) =>
+                    setInlineTextEdit({
+                      ...inlineTextEdit,
+                      spans: applyTextChangeToSpans(inlineTextEdit.spans, e.target.value),
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitInlineTextEdit();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setInlineTextEdit(null);
+                    }
+                  }}
+                  style={{ fontSize: `${inlineTextEdit.fontSizePx}px` }}
+                  className="min-w-[210px] rounded border border-sky-400 bg-white px-1.5 py-0.5 font-sans text-slate-900 outline-none"
+                />
+                <div className="rounded bg-white/95 px-1.5 py-0.5 text-[11px] text-slate-800">
+                  {inlineTextEdit.spans.map((span, idx) => {
+                    const content =
+                      span.script === 'superscript' ? (
+                        <sup>{span.text}</sup>
+                      ) : span.script === 'subscript' ? (
+                        <sub>{span.text}</sub>
+                      ) : (
+                        span.text
+                      );
+                    return (
+                      <span
+                        key={idx}
+                        style={{
+                          fontWeight: span.bold ? 700 : 400,
+                          fontStyle: span.italic ? 'italic' : 'normal',
+                        }}
+                      >
+                        {content}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {inlineTableEdit && (
               <input
                 type="text"
                 autoFocus
-                data-testid="inline-text-editor"
-                value={inlineTextEdit.text}
+                data-testid="inline-table-cell-editor"
+                value={inlineTableEdit.text}
                 onChange={(e) =>
-                  setInlineTextEdit({ ...inlineTextEdit, text: e.target.value })
+                  setInlineTableEdit({ ...inlineTableEdit, text: e.target.value })
                 }
-                onBlur={commitInlineTextEdit}
+                onBlur={() => commitInlineTableEdit(false)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    commitInlineTextEdit();
+                    commitInlineTableEdit(false);
+                  } else if (e.key === 'Tab') {
+                    e.preventDefault();
+                    commitInlineTableEdit(true);
                   } else if (e.key === 'Escape') {
                     e.preventDefault();
-                    setInlineTextEdit(null);
+                    setInlineTableEdit(null);
                   }
                 }}
                 style={{
-                  left: `${inlineTextEdit.leftPx}px`,
-                  top: `${inlineTextEdit.topPx}px`,
-                  fontSize: `${inlineTextEdit.fontSizePx}px`,
+                  left: `${inlineTableEdit.leftPx}px`,
+                  top: `${inlineTableEdit.topPx}px`,
+                  width: `${inlineTableEdit.widthPx}px`,
+                  height: `${inlineTableEdit.heightPx}px`,
+                  fontSize: `${inlineTableEdit.fontSizePx}px`,
                 }}
-                className="absolute z-30 min-w-[160px] rounded border-2 border-sky-400 bg-white px-1.5 py-0.5 font-sans text-slate-900 shadow-lg outline-none"
+                className="absolute z-30 rounded border-2 border-teal-400 bg-white px-1.5 font-sans text-slate-900 shadow-lg outline-none"
               />
             )}
             {!ready && (
@@ -2281,6 +2641,39 @@ export function App() {
 
                     {selectedIds.length >= 2 && (
                       <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            data-testid="btn-group"
+                            onClick={() =>
+                              execute(
+                                { command: 'group_nodes', name: null, node_ids: selectedIds },
+                                `Grouped ${selectedIds.length} node(s)`
+                              )
+                            }
+                            className="flex-1 rounded border border-teal-500/40 bg-teal-500/20 py-1 text-[10px] font-semibold text-teal-200 hover:bg-teal-500/30"
+                          >
+                            Group (Ctrl+G)
+                          </button>
+                          {findGroupForSelection(doc, selectedIds) && (
+                            <button
+                              type="button"
+                              data-testid="btn-ungroup"
+                              onClick={() => {
+                                const grp = findGroupForSelection(doc, selectedIds);
+                                if (grp) {
+                                  execute(
+                                    { command: 'ungroup_nodes', group_id: grp.id },
+                                    `Ungrouped ${grp.name}`
+                                  );
+                                }
+                              }}
+                              className="flex-1 rounded border border-amber-500/40 bg-amber-500/20 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/30"
+                            >
+                              Ungroup (Shift+Ctrl+G)
+                            </button>
+                          )}
+                        </div>
                         <div className="text-[10px] font-semibold uppercase text-slate-400">
                           Align & Distribute
                         </div>
@@ -2481,6 +2874,76 @@ export function App() {
                       </div>
                     )}
 
+                    {selectedNode.node_type === 'table' && (
+                      <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                        <div className="text-[10px] text-slate-400">
+                          Double-click any cell on the canvas to edit inline (Tab moves to next cell).
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextRow = selectedNode.row_heights_mm.length;
+                              const newCells = selectedNode.col_widths_mm.map((_, col) => ({
+                                row: nextRow,
+                                col,
+                                row_span: 1,
+                                col_span: 1,
+                                text: col === 0 ? `Row ${nextRow}` : '0.00',
+                                bold: false,
+                                background_color: null,
+                                align: col === 0 ? ('left' as const) : ('right' as const),
+                              }));
+                              execute(
+                                {
+                                  command: 'replace_node',
+                                  node: {
+                                    ...selectedNode,
+                                    row_heights_mm: [...selectedNode.row_heights_mm, 6.5],
+                                    cells: [...selectedNode.cells, ...newCells],
+                                  },
+                                },
+                                `Added row to ${selectedNode.id}`
+                              );
+                            }}
+                            className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                          >
+                            + Add Row
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCol = selectedNode.col_widths_mm.length;
+                              const newCells = selectedNode.row_heights_mm.map((_, row) => ({
+                                row,
+                                col: nextCol,
+                                row_span: 1,
+                                col_span: 1,
+                                text: row === 0 ? `Col ${nextCol + 1}` : '0.00',
+                                bold: row === 0,
+                                background_color: row === 0 ? selectedNode.header_bg_color : null,
+                                align: 'right' as const,
+                              }));
+                              execute(
+                                {
+                                  command: 'replace_node',
+                                  node: {
+                                    ...selectedNode,
+                                    col_widths_mm: [...selectedNode.col_widths_mm, 20],
+                                    cells: [...selectedNode.cells, ...newCells],
+                                  },
+                                },
+                                `Added column to ${selectedNode.id}`
+                              );
+                            }}
+                            className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                          >
+                            + Add Col
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {selectedNode.node_type === 'rich_text' && (
                       <label className="block space-y-1 border-t border-slate-800 pt-2">
                         <div className="flex justify-between">
@@ -2541,24 +3004,35 @@ export function App() {
                   <div className="font-semibold uppercase tracking-wider text-slate-400">
                     Layer Tree ({doc.nodes.length})
                   </div>
-                  {doc.nodes.map((node) => (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedIds([node.id]);
-                        refreshView(tool, [node.id]);
-                      }}
-                      className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left ${
-                        selectedIds.includes(node.id)
-                          ? 'bg-sky-500/20 text-sky-200'
-                          : 'bg-slate-800/50 text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      <span className="truncate">{node.id}</span>
-                      <span className="text-[10px] text-slate-400">{node.node_type}</span>
-                    </button>
-                  ))}
+                  {doc.nodes.map((node) => {
+                    const grp = doc.groups?.find((g) => g.node_ids.includes(node.id));
+                    return (
+                      <button
+                        key={node.id}
+                        type="button"
+                        onClick={() => {
+                          const nextSel = grp ? grp.node_ids : [node.id];
+                          setSelectedIds(nextSel);
+                          refreshView(tool, nextSel);
+                        }}
+                        className={`flex w-full items-center justify-between gap-1 rounded px-2 py-1.5 text-left ${
+                          selectedIds.includes(node.id)
+                            ? 'bg-sky-500/20 text-sky-200'
+                            : 'bg-slate-800/50 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="truncate">{node.id}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {grp && (
+                            <span className="rounded bg-teal-500/20 px-1 text-[9px] text-teal-300">
+                              {grp.name}
+                            </span>
+                          )}
+                          <span className="text-[10px] text-slate-400">{node.node_type}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
