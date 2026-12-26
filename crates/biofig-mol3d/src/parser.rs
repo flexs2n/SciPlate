@@ -132,6 +132,8 @@ pub fn parse_mmcif(input: &str, name: impl Into<String>) -> Result<MolecularStru
     let lines: Vec<&str> = input.lines().collect();
     let mut i = 0;
     let mut atoms = Vec::new();
+    let mut helix_ranges: Vec<(String, i32, i32)> = Vec::new();
+    let mut sheet_ranges: Vec<(String, i32, i32)> = Vec::new();
 
     while i < lines.len() {
         if lines[i].trim() == "loop_" {
@@ -141,13 +143,17 @@ pub fn parse_mmcif(input: &str, name: impl Into<String>) -> Result<MolecularStru
                 columns.push(lines[i].trim().to_string());
                 i += 1;
             }
+            let col_idx: BTreeMap<&str, usize> = columns
+                .iter()
+                .enumerate()
+                .map(|(idx, col)| (col.as_str(), idx))
+                .collect();
+
             let is_atom_site = columns.iter().any(|c| c.starts_with("_atom_site."));
-            if is_atom_site {
-                let col_idx: BTreeMap<&str, usize> = columns
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, col)| (col.as_str(), idx))
-                    .collect();
+            let is_struct_conf = columns.iter().any(|c| c.starts_with("_struct_conf."));
+            let is_sheet_range = columns.iter().any(|c| c.starts_with("_struct_sheet_range."));
+
+            if is_atom_site || is_struct_conf || is_sheet_range {
                 while i < lines.len() {
                     let trimmed = lines[i].trim();
                     if trimmed.is_empty()
@@ -158,10 +164,17 @@ pub fn parse_mmcif(input: &str, name: impl Into<String>) -> Result<MolecularStru
                         break;
                     }
                     let tokens = split_cif_row(trimmed);
-                    if tokens.len() >= columns.len()
-                        && let Some(atom) = build_cif_atom(&tokens, &col_idx, atoms.len() as u32 + 1)
-                    {
-                        atoms.push(atom);
+                    if tokens.len() >= columns.len() {
+                        if is_atom_site
+                            && let Some(atom) =
+                                build_cif_atom(&tokens, &col_idx, atoms.len() as u32 + 1)
+                        {
+                            atoms.push(atom);
+                        } else if is_struct_conf {
+                            collect_cif_helix_range(&tokens, &col_idx, &mut helix_ranges);
+                        } else if is_sheet_range {
+                            collect_cif_sheet_range(&tokens, &col_idx, &mut sheet_ranges);
+                        }
                     }
                     i += 1;
                 }
@@ -174,6 +187,18 @@ pub fn parse_mmcif(input: &str, name: impl Into<String>) -> Result<MolecularStru
     if atoms.is_empty() {
         return Err(Mol3dError::EmptyStructure);
     }
+
+    for atom in &mut atoms {
+        if !atom.is_hetatm {
+            atom.secondary = classify_secondary(
+                &atom.chain_id,
+                atom.residue_seq,
+                &helix_ranges,
+                &sheet_ranges,
+            );
+        }
+    }
+
     Ok(MolecularStructure::from_atoms(name, atoms, Vec::new()))
 }
 
@@ -380,8 +405,60 @@ fn build_cif_atom(
         position: Vec3::new(x, y, z),
         element,
         is_hetatm: group.eq_ignore_ascii_case("HETATM"),
-        secondary: SecondaryStructure::Helix,
+        secondary: SecondaryStructure::Coil,
     })
+}
+
+fn collect_cif_helix_range(
+    tokens: &[String],
+    col_idx: &BTreeMap<&str, usize>,
+    out: &mut Vec<(String, i32, i32)>,
+) {
+    let get = |key: &str| col_idx.get(key).and_then(|&idx| tokens.get(idx)).map(String::as_str);
+    let conf_type = get("_struct_conf.conf_type_id").unwrap_or("HELX_P");
+    if !conf_type.to_ascii_uppercase().starts_with("HELX") {
+        return;
+    }
+    let chain = get("_struct_conf.beg_auth_asym_id")
+        .or_else(|| get("_struct_conf.beg_label_asym_id"))
+        .unwrap_or("A");
+    let Some(start) = get("_struct_conf.beg_auth_seq_id")
+        .or_else(|| get("_struct_conf.beg_label_seq_id"))
+        .and_then(|s| s.parse::<i32>().ok())
+    else {
+        return;
+    };
+    let Some(end) = get("_struct_conf.end_auth_seq_id")
+        .or_else(|| get("_struct_conf.end_label_seq_id"))
+        .and_then(|s| s.parse::<i32>().ok())
+    else {
+        return;
+    };
+    out.push((chain.to_string(), start.min(end), start.max(end)));
+}
+
+fn collect_cif_sheet_range(
+    tokens: &[String],
+    col_idx: &BTreeMap<&str, usize>,
+    out: &mut Vec<(String, i32, i32)>,
+) {
+    let get = |key: &str| col_idx.get(key).and_then(|&idx| tokens.get(idx)).map(String::as_str);
+    let chain = get("_struct_sheet_range.beg_auth_asym_id")
+        .or_else(|| get("_struct_sheet_range.beg_label_asym_id"))
+        .unwrap_or("A");
+    let Some(start) = get("_struct_sheet_range.beg_auth_seq_id")
+        .or_else(|| get("_struct_sheet_range.beg_label_seq_id"))
+        .and_then(|s| s.parse::<i32>().ok())
+    else {
+        return;
+    };
+    let Some(end) = get("_struct_sheet_range.end_auth_seq_id")
+        .or_else(|| get("_struct_sheet_range.end_label_seq_id"))
+        .and_then(|s| s.parse::<i32>().ok())
+    else {
+        return;
+    };
+    out.push((chain.to_string(), start.min(end), start.max(end)));
 }
 
 fn split_cif_row(line: &str) -> Vec<String> {

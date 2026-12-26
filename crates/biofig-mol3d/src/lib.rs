@@ -35,9 +35,20 @@ mod tests {
     }
 
     #[test]
-    fn parses_mmcif_atom_site_loop() {
+    fn parses_mmcif_atom_site_and_secondary_structure_loops() {
         let cif = "\
 data_TEST
+loop_
+_struct_conf.conf_type_id
+_struct_conf.beg_auth_asym_id
+_struct_conf.beg_auth_seq_id
+_struct_conf.end_auth_seq_id
+HELX_P A 1 2
+loop_
+_struct_sheet_range.beg_auth_asym_id
+_struct_sheet_range.beg_auth_seq_id
+_struct_sheet_range.end_auth_seq_id
+A 4 5
 loop_
 _atom_site.group_PDB
 _atom_site.id
@@ -51,11 +62,18 @@ _atom_site.Cartn_y
 _atom_site.Cartn_z
 ATOM 1 C CA ALA A 1 0.0 0.0 0.0
 ATOM 2 C CA ALA A 2 3.8 0.5 1.2
-ATOM 3 C CA ALA A 3 7.1 1.4 2.4
+ATOM 3 C CA GLY A 3 7.1 1.4 2.4
+ATOM 4 C CA VAL A 4 10.5 2.0 3.0
+ATOM 5 C CA LEU A 5 14.0 2.6 3.5
 ";
         let structure = parse_mmcif(cif, "mmCIF Test").expect("valid mmcif");
-        assert_eq!(structure.atoms.len(), 3);
+        assert_eq!(structure.atoms.len(), 5);
         assert_eq!(structure.chains, vec!["A"]);
+        assert_eq!(structure.atoms[0].secondary, SecondaryStructure::Helix);
+        assert_eq!(structure.atoms[1].secondary, SecondaryStructure::Helix);
+        assert_eq!(structure.atoms[2].secondary, SecondaryStructure::Coil);
+        assert_eq!(structure.atoms[3].secondary, SecondaryStructure::Sheet);
+        assert_eq!(structure.atoms[4].secondary, SecondaryStructure::Sheet);
     }
 
     #[test]
@@ -84,6 +102,10 @@ ATOM 3 C CA ALA A 3 7.1 1.4 2.4
             assert!(svg.starts_with("<svg "));
             assert!(svg.ends_with("</svg>"));
             assert!(svg.len() > 400);
+            if rep == MolRepresentation::Surface {
+                assert!(svg.contains("data-layer=\"sas_surface\""));
+                assert!(svg.contains("<path d=\"M"));
+            }
         }
     }
 
