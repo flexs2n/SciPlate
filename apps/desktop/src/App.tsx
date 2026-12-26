@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import initWasm, {
   WasmBiofigEditor,
+  fit_freehand_path,
   journal_presets,
   list_brand_kits,
   list_templates,
@@ -9,8 +10,22 @@ import initWasm, {
 } from './wasm/biofig_wasm';
 import { GraphingStudioModal, type PlotCommitRequest } from './GraphingStudioModal';
 import { Mol3dStudioModal, type Mol3dBakeRequest } from './Mol3dStudioModal';
-import { clientToArtboardMm, renderStudioDocument } from './canvasRenderer';
-import { findNearestMembrane, hitTestControlHandle, hitTestNode, type ControlHandleHit } from './hitTest';
+import {
+  artboardMmToCanvasPx,
+  clientToArtboardMm,
+  getViewportTransform,
+  renderStudioDocument,
+  type ConnectorDraftOverlay,
+} from './canvasRenderer';
+import {
+  findNearestMembrane,
+  hitTestControlHandle,
+  hitTestMarquee,
+  hitTestNode,
+  hitTestTransformHandle,
+  type ControlHandleHit,
+  type TransformHandleHit,
+} from './hitTest';
 import {
   exportNativeFigure,
   isTauriRuntime,
@@ -18,6 +33,7 @@ import {
   subscribeLiveFileReload,
 } from './tauriBridge';
 import type {
+  BezierPath,
   BiofigDocument,
   BrandKitTheme,
   CanvasFrame,
@@ -29,6 +45,8 @@ import type {
   PlotNode,
   PointMm,
   PreflightReport,
+  RectMm,
+  RichTextNode,
   SceneNode,
   StudioTool,
   TemplateInfo,
@@ -39,10 +57,24 @@ type RightTab = 'inspector' | 'preflight';
 type CreditTab = 'plain' | 'markdown' | 'bibtex';
 
 type DragState =
+  | { kind: 'pan'; startClientX: number; startClientY: number; startPanMm: PointMm }
+  | { kind: 'marquee'; startMm: PointMm; currentMm: PointMm }
+  | { kind: 'resize'; hit: TransformHandleHit; centerMm: PointMm }
+  | { kind: 'rotate'; hit: TransformHandleHit; centerMm: PointMm }
+  | { kind: 'freehand'; tool: StudioTool; points: PointMm[] }
+  | { kind: 'connect'; sourceId: string; from: PointMm; to: PointMm; targetId: string | null }
   | { kind: 'handle'; hit: ControlHandleHit }
   | { kind: 'protein'; id: string }
   | { kind: 'node'; id: string; lastMm: PointMm }
   | { kind: 'eraser'; nodeId: string; strokeId: string; points: PointMm[] };
+
+interface InlineTextEditState {
+  nodeId: string;
+  text: string;
+  leftPx: number;
+  topPx: number;
+  fontSizePx: number;
+}
 
 const COLOR_ROLES = ['navy', 'teal', 'coral', 'amber', 'slate', 'plum'];
 
@@ -51,6 +83,12 @@ export function App() {
   const editorRef = useRef<WasmBiofigEditor | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const hoverMmRef = useRef<PointMm | null>(null);
+  const panMmRef = useRef<PointMm>({ x: 0, y: 0 });
+  const spacePressedRef = useRef<boolean>(false);
+  const marqueeRectRef = useRef<RectMm | null>(null);
+  const freehandPointsRef = useRef<PointMm[] | null>(null);
+  const connectorDraftRef = useRef<ConnectorDraftOverlay | null>(null);
+  const clipboardIdsRef = useRef<string[]>([]);
   const iconImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const iconFingerprintsRef = useRef<Map<string, string>>(new Map());
   const nextIdRef = useRef<number>(500);
@@ -66,6 +104,10 @@ export function App() {
   const [editingMolNode, setEditingMolNode] = useState<Mol3dNode | null>(null);
   const [graphModalOpen, setGraphModalOpen] = useState(false);
   const [editingPlotNode, setEditingPlotNode] = useState<PlotNode | null>(null);
+  const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
+  const [connectorArrow, setConnectorArrow] = useState<
+    'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
+  >('activation_arrow');
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
 
@@ -77,6 +119,7 @@ export function App() {
   const [activeArtboardId, setActiveArtboardId] = useState<string>('board_1');
   const [showHandles, setShowHandles] = useState(true);
   const [zoom, setZoom] = useState(1.25);
+  const [panMm, setPanMm] = useState<PointMm>({ x: 0, y: 0 });
   const [statusMessage, setStatusMessage] = useState('Ready — Rust-WASM kernel active');
 
   const [iconQuery, setIconQuery] = useState('');
@@ -138,13 +181,15 @@ export function App() {
       overrideTool?: StudioTool,
       overrideSelected?: string[],
       overrideZoom?: number,
-      overrideArtboardId?: string
+      overrideArtboardId?: string,
+      overridePan?: PointMm
     ) => {
       const editor = editorRef.current;
       const canvas = canvasRef.current;
       if (!editor || !canvas) {
         return;
       }
+      const activePan = overridePan ?? panMmRef.current;
       const t0 = performance.now();
       const nextDoc = editor.get_document() as BiofigDocument;
       const frame = editor.build_canvas_frame() as CanvasFrame;
@@ -192,6 +237,7 @@ export function App() {
           {
             artboardId: resolvedBoardId,
             zoom: overrideZoom ?? zoom,
+            panMm: panMmRef.current,
             selectedIds: new Set(overrideSelected ?? selectedIds),
             showHandles,
             tool: overrideTool ?? tool,
@@ -201,6 +247,9 @@ export function App() {
               string,
               { x: number; y: number; width: number; height: number }
             >,
+            marqueeRect: marqueeRectRef.current,
+            freehandPoints: freehandPointsRef.current,
+            connectorDraft: connectorDraftRef.current,
           }
         );
         ctx2.restore();
@@ -223,12 +272,16 @@ export function App() {
       renderStudioDocument(ctx, rect.width, rect.height, nextDoc, frame, {
         artboardId: resolvedBoardId,
         zoom: overrideZoom ?? zoom,
+        panMm: activePan,
         selectedIds: new Set(overrideSelected ?? selectedIds),
         showHandles,
         tool: overrideTool ?? tool,
         hoverMm: hoverMmRef.current,
         iconImages: iconImagesRef.current,
         posterSections,
+        marqueeRect: marqueeRectRef.current,
+        freehandPoints: freehandPointsRef.current,
+        connectorDraft: connectorDraftRef.current,
       });
       ctx.restore();
     },
@@ -302,17 +355,182 @@ export function App() {
     return `${prefix}_${nextIdRef.current}`;
   };
 
-  const execute = (command: unknown, status?: string) => {
-    const editor = editorRef.current;
-    if (!editor) {
-      return;
-    }
-    editor.execute_command(command);
-    if (status) {
-      setStatusMessage(status);
-    }
-    refreshView();
-  };
+  const execute = useCallback(
+    (command: unknown, status?: string) => {
+      const editor = editorRef.current;
+      if (!editor) {
+        return;
+      }
+      editor.execute_command(command);
+      if (status) {
+        setStatusMessage(status);
+      }
+      refreshView();
+    },
+    [refreshView]
+  );
+
+  const resetViewport = useCallback(() => {
+    const nextZoom =
+      doc?.document_mode === 'slides' ? 0.85 : doc?.document_mode === 'poster' ? 0.3 : 1.25;
+    panMmRef.current = { x: 0, y: 0 };
+    setPanMm({ x: 0, y: 0 });
+    setZoom(nextZoom);
+    setStatusMessage('Reset viewport zoom & pan');
+    refreshView(tool, selectedIds, nextZoom, activeArtboardId, { x: 0, y: 0 });
+  }, [activeArtboardId, doc?.document_mode, refreshView, selectedIds, tool]);
+
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) {
+        return false;
+      }
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && !isTypingTarget(event.target) && !molModalOpen && !graphModalOpen) {
+        spacePressedRef.current = true;
+        event.preventDefault();
+        return;
+      }
+      if (isTypingTarget(event.target) || molModalOpen || graphModalOpen || inlineTextEdit) {
+        return;
+      }
+      const editor = editorRef.current;
+      if (!editor) {
+        return;
+      }
+      const mod = event.ctrlKey || event.metaKey;
+      const lower = event.key.toLowerCase();
+
+      if (mod && lower === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        if (editor.undo()) {
+          setStatusMessage('Undo');
+          refreshView();
+        }
+        return;
+      }
+      if (mod && (lower === 'y' || (lower === 'z' && event.shiftKey))) {
+        event.preventDefault();
+        if (editor.redo()) {
+          setStatusMessage('Redo');
+          refreshView();
+        }
+        return;
+      }
+      if (mod && lower === 'c' && selectedIds.length > 0) {
+        event.preventDefault();
+        clipboardIdsRef.current = [...selectedIds];
+        setStatusMessage(`Copied ${selectedIds.length} node(s)`);
+        return;
+      }
+      if (mod && lower === 'v' && clipboardIdsRef.current.length > 0) {
+        event.preventDefault();
+        execute(
+          {
+            command: 'duplicate_nodes',
+            artboard_id: activeArtboardId,
+            node_ids: clipboardIdsRef.current,
+            offset_x_mm: 8,
+            offset_y_mm: 8,
+          },
+          `Pasted ${clipboardIdsRef.current.length} node(s)`
+        );
+        return;
+      }
+      if (mod && lower === 'd' && selectedIds.length > 0) {
+        event.preventDefault();
+        execute(
+          {
+            command: 'duplicate_nodes',
+            artboard_id: activeArtboardId,
+            node_ids: selectedIds,
+            offset_x_mm: 8,
+            offset_y_mm: 8,
+          },
+          `Duplicated ${selectedIds.length} node(s)`
+        );
+        return;
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length > 0) {
+        event.preventDefault();
+        execute(
+          { command: 'remove_nodes', node_ids: selectedIds },
+          `Deleted ${selectedIds.length} node(s)`
+        );
+        setSelectedIds([]);
+        return;
+      }
+      if (
+        selectedIds.length > 0 &&
+        (event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown' ||
+          event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight')
+      ) {
+        event.preventDefault();
+        const step = event.shiftKey ? 5 : 1;
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+        execute(
+          { command: 'translate_nodes', node_ids: selectedIds, dx_mm: dx, dy_mm: dy },
+          `Nudged selection (${dx}, ${dy} mm)`
+        );
+        return;
+      }
+      if (event.key === 'Escape') {
+        setTool('select');
+        setSelectedIds([]);
+        marqueeRectRef.current = null;
+        freehandPointsRef.current = null;
+        connectorDraftRef.current = null;
+        refreshView('select', []);
+        return;
+      }
+      if (!mod && !event.altKey) {
+        if (lower === 'v') {
+          setTool('select');
+        } else if (lower === 'm') {
+          setTool('draw_membrane');
+        } else if (lower === 'c') {
+          setTool('connect');
+        } else if (lower === 'x') {
+          setTool('scissors');
+        } else if (lower === 'e') {
+          setTool('eraser');
+        } else if (lower === 't') {
+          setTool('add_text');
+        } else if (event.key === '0') {
+          resetViewport();
+        }
+      }
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        spacePressedRef.current = false;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [
+    activeArtboardId,
+    execute,
+    graphModalOpen,
+    inlineTextEdit,
+    molModalOpen,
+    refreshView,
+    resetViewport,
+    selectedIds,
+  ]);
 
   const selectedNode: SceneNode | null = useMemo(() => {
     if (!doc || selectedIds.length === 0) {
@@ -322,7 +540,7 @@ export function App() {
   }, [doc, selectedIds]);
 
   const insertPresetNode = (kind: StudioTool, at: PointMm) => {
-    const boardId = doc?.artboards[0]?.id ?? 'board_1';
+    const boardId = activeArtboardId || doc?.artboards[0]?.id || 'board_1';
     if (kind === 'add_antibody') {
       const id = nextId('antibody');
       execute(
@@ -404,18 +622,66 @@ export function App() {
         `Added Native Table (${id})`
       );
       setSelectedIds([id]);
-    } else if (
-      kind === 'add_dna' ||
-      kind === 'add_rna' ||
-      kind === 'add_vessel' ||
-      kind === 'add_cells'
-    ) {
+    }
+    setTool('select');
+  };
+
+  const commitFreehandBrush = (drawTool: StudioTool, points: PointMm[]) => {
+    const boardId = activeArtboardId || doc?.artboards[0]?.id || 'board_1';
+    const start = points[0];
+    const end = points[points.length - 1];
+    const span = Math.hypot(end.x - start.x, end.y - start.y);
+
+    let fittedPath: BezierPath;
+    if (points.length >= 3 && span >= 4.0) {
+      fittedPath = fit_freehand_path(points, 1.8, drawTool === 'draw_membrane') as BezierPath;
+    } else {
+      fittedPath = {
+        segments: [
+          {
+            p0: { x: start.x - 28, y: start.y },
+            p1: { x: start.x - 10, y: start.y - 8 },
+            p2: { x: start.x + 10, y: start.y + 8 },
+            p3: { x: start.x + 28, y: start.y },
+          },
+        ],
+        closed: false,
+      };
+    }
+
+    if (drawTool === 'draw_membrane') {
+      const id = nextId('membrane');
+      execute(
+        {
+          command: 'add_node',
+          artboard_id: boardId,
+          node: {
+            node_type: 'membrane',
+            id,
+            path: fittedPath,
+            style: {
+              head_radius_mm: 1.05,
+              head_gap_mm: 0.35,
+              bilayer_thickness_mm: 6.2,
+              tail_length_mm: 2.5,
+              tail_wave_amplitude_mm: 0.38,
+              outer_head_color: '#2A9D8F',
+              inner_head_color: '#457B9D',
+              tail_color: '#64748B',
+              head_stroke_color: '#1D3557',
+            },
+          },
+        },
+        `Drew parametric phospholipid bilayer (${id})`
+      );
+      setSelectedIds([id]);
+    } else {
       const brushKind =
-        kind === 'add_dna'
+        drawTool === 'draw_dna'
           ? 'dna_double_helix'
-          : kind === 'add_rna'
+          : drawTool === 'draw_rna'
             ? 'rna_polypeptide'
-            : kind === 'add_vessel'
+            : drawTool === 'draw_vessel'
               ? 'blood_vessel'
               : 'cell_layer';
       const id = nextId(brushKind);
@@ -428,17 +694,7 @@ export function App() {
             id,
             name: brushKind.replace(/_/g, ' '),
             kind: brushKind,
-            path: {
-              segments: [
-                {
-                  p0: { x: at.x - 28, y: at.y },
-                  p1: { x: at.x - 10, y: at.y - 8 },
-                  p2: { x: at.x + 10, y: at.y + 8 },
-                  p3: { x: at.x + 28, y: at.y },
-                },
-              ],
-              closed: false,
-            },
+            path: fittedPath,
             style:
               brushKind === 'blood_vessel'
                 ? {
@@ -463,11 +719,19 @@ export function App() {
                   },
           },
         },
-        `Added ${brushKind.replace(/_/g, ' ')}`
+        `Drew freehand ${brushKind.replace(/_/g, ' ')} (${id})`
       );
       setSelectedIds([id]);
     }
     setTool('select');
+  };
+
+  const handleWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.1 : 0.9;
+    const nextZoom = Math.min(4.0, Math.max(0.2, +(zoom * factor).toFixed(3)));
+    setZoom(nextZoom);
+    refreshView(tool, selectedIds, nextZoom);
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -475,11 +739,59 @@ export function App() {
     if (!editor || !doc) {
       return;
     }
+    if (inlineTextEdit) {
+      commitInlineTextEdit();
+    }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
+    const pt = clientToArtboardMm(
+      event.clientX,
+      event.clientY,
+      rect,
+      doc,
+      activeArtboardId,
+      zoom,
+      panMmRef.current
+    );
+
+    if (event.button === 1 || spacePressedRef.current) {
+      dragRef.current = {
+        kind: 'pan',
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startPanMm: { ...panMmRef.current },
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
 
     if (tool.startsWith('add_')) {
       insertPresetNode(tool, pt);
+      return;
+    }
+
+    if (tool.startsWith('draw_')) {
+      freehandPointsRef.current = [pt];
+      dragRef.current = { kind: 'freehand', tool, points: [pt] };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      refreshView();
+      return;
+    }
+
+    const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+    const visibleIds = new Set(board?.node_ids ?? []);
+    const frame = editor.build_canvas_frame() as CanvasFrame;
+
+    if (tool === 'connect') {
+      const sourceId = hitTestNode(doc, frame, pt, visibleIds);
+      if (sourceId) {
+        const sb = frame.bounds[sourceId];
+        const from = sb ? { x: sb.x + sb.width * 0.5, y: sb.y + sb.height * 0.5 } : pt;
+        const draft: ConnectorDraftOverlay = { sourceId, from, to: pt, targetId: null };
+        connectorDraftRef.current = draft;
+        dragRef.current = { kind: 'connect', ...draft };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        refreshView();
+      }
       return;
     }
 
@@ -495,8 +807,7 @@ export function App() {
     }
 
     if (tool === 'eraser') {
-      const frame = editor.build_canvas_frame() as CanvasFrame;
-      const targetId = selectedIds[0] ?? hitTestNode(doc, frame, pt);
+      const targetId = selectedIds[0] ?? hitTestNode(doc, frame, pt, visibleIds);
       const targetNode = doc.nodes.find((n) => n.id === targetId);
       if (targetNode && (targetNode.node_type === 'icon' || targetNode.node_type === 'shape')) {
         const localPt =
@@ -514,24 +825,43 @@ export function App() {
       return;
     }
 
+    const transformHit = hitTestTransformHandle(frame, selectedIds, pt, 3.0);
+    if (transformHit) {
+      editor.begin_interactive_gesture();
+      const centerMm = {
+        x: transformHit.box.x + transformHit.box.width * 0.5,
+        y: transformHit.box.y + transformHit.box.height * 0.5,
+      };
+      dragRef.current =
+        transformHit.kind === 'rotate'
+          ? { kind: 'rotate', hit: transformHit, centerMm }
+          : { kind: 'resize', hit: transformHit, centerMm };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
+
     if (showHandles) {
       const handleHit = hitTestControlHandle(doc, pt, 3.0);
       if (handleHit) {
+        editor.begin_interactive_gesture();
         dragRef.current = { kind: 'handle', hit: handleHit };
         event.currentTarget.setPointerCapture(event.pointerId);
         return;
       }
     }
 
-    const frame = editor.build_canvas_frame() as CanvasFrame;
-    const hitId = hitTestNode(doc, frame, pt);
+    const hitId = hitTestNode(doc, frame, pt, visibleIds);
     if (hitId) {
+      const alreadySelected = selectedIds.includes(hitId);
       const nextSelection = event.shiftKey
         ? Array.from(new Set([...selectedIds, hitId]))
-        : [hitId];
+        : alreadySelected
+          ? selectedIds
+          : [hitId];
       setSelectedIds(nextSelection);
+      editor.begin_interactive_gesture();
       const hitNode = doc.nodes.find((n) => n.id === hitId);
-      if (hitNode?.node_type === 'protein') {
+      if (hitNode?.node_type === 'protein' && nextSelection.length === 1) {
         dragRef.current = { kind: 'protein', id: hitId };
       } else {
         dragRef.current = { kind: 'node', id: hitId, lastMm: pt };
@@ -539,7 +869,10 @@ export function App() {
       event.currentTarget.setPointerCapture(event.pointerId);
       refreshView(tool, nextSelection);
     } else {
+      marqueeRectRef.current = { x: pt.x, y: pt.y, width: 0, height: 0 };
+      dragRef.current = { kind: 'marquee', startMm: pt, currentMm: pt };
       setSelectedIds([]);
+      event.currentTarget.setPointerCapture(event.pointerId);
       refreshView(tool, []);
     }
   };
@@ -550,10 +883,38 @@ export function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
+    const drag = dragRef.current;
+
+    if (drag?.kind === 'pan') {
+      const { scale } = getViewportTransform(
+        rect.width,
+        rect.height,
+        doc,
+        activeArtboardId,
+        zoom,
+        drag.startPanMm
+      );
+      const nextPan = {
+        x: drag.startPanMm.x + (event.clientX - drag.startClientX) / scale,
+        y: drag.startPanMm.y + (event.clientY - drag.startClientY) / scale,
+      };
+      panMmRef.current = nextPan;
+      setPanMm(nextPan);
+      refreshView(tool, selectedIds, zoom, activeArtboardId, nextPan);
+      return;
+    }
+
+    const pt = clientToArtboardMm(
+      event.clientX,
+      event.clientY,
+      rect,
+      doc,
+      activeArtboardId,
+      zoom,
+      panMmRef.current
+    );
     hoverMmRef.current = pt;
 
-    const drag = dragRef.current;
     if (!drag) {
       if (tool === 'scissors' || tool === 'eraser') {
         refreshView();
@@ -561,7 +922,52 @@ export function App() {
       return;
     }
 
-    if (drag.kind === 'handle') {
+    if (drag.kind === 'marquee') {
+      drag.currentMm = pt;
+      const x = Math.min(drag.startMm.x, pt.x);
+      const y = Math.min(drag.startMm.y, pt.y);
+      const width = Math.abs(pt.x - drag.startMm.x);
+      const height = Math.abs(pt.y - drag.startMm.y);
+      marqueeRectRef.current = { x, y, width, height };
+      refreshView();
+    } else if (drag.kind === 'resize') {
+      const dx = Math.abs(pt.x - drag.centerMm.x);
+      const dy = Math.abs(pt.y - drag.centerMm.y);
+      const nextW = Math.max(6.0, dx * 2.0);
+      const nextH = Math.max(6.0, dy * 2.0);
+      editor.transform_node_live(drag.hit.nodeId, nextW, nextH, undefined);
+      refreshView();
+    } else if (drag.kind === 'rotate') {
+      let angle = Math.atan2(pt.y - drag.centerMm.y, pt.x - drag.centerMm.x) + Math.PI * 0.5;
+      if (event.shiftKey) {
+        const snap = Math.PI / 12;
+        angle = Math.round(angle / snap) * snap;
+      }
+      editor.transform_node_live(drag.hit.nodeId, undefined, undefined, angle);
+      refreshView();
+    } else if (drag.kind === 'freehand') {
+      const prev = drag.points[drag.points.length - 1];
+      if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) >= 1.2) {
+        drag.points.push(pt);
+        freehandPointsRef.current = [...drag.points];
+        refreshView();
+      }
+    } else if (drag.kind === 'connect') {
+      const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+      const visibleIds = new Set(board?.node_ids ?? []);
+      const frame = editor.build_canvas_frame() as CanvasFrame;
+      const candidate = hitTestNode(doc, frame, pt, visibleIds);
+      const targetId = candidate && candidate !== drag.sourceId ? candidate : null;
+      drag.to = pt;
+      drag.targetId = targetId;
+      connectorDraftRef.current = {
+        sourceId: drag.sourceId,
+        from: drag.from,
+        to: pt,
+        targetId,
+      };
+      refreshView();
+    } else if (drag.kind === 'handle') {
       editor.move_membrane_control_point(
         drag.hit.membraneId,
         drag.hit.segmentIndex,
@@ -595,6 +1001,78 @@ export function App() {
   const handlePointerUp = () => {
     const drag = dragRef.current;
     dragRef.current = null;
+    const editor = editorRef.current;
+
+    if (drag?.kind === 'marquee') {
+      const box = marqueeRectRef.current;
+      marqueeRectRef.current = null;
+      if (box && editor && doc && (box.width > 2 || box.height > 2)) {
+        const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+        const visibleIds = new Set(board?.node_ids ?? []);
+        const frame = editor.build_canvas_frame() as CanvasFrame;
+        const hits = hitTestMarquee(doc, frame, box, visibleIds);
+        setSelectedIds(hits);
+        setStatusMessage(hits.length > 0 ? `Selected ${hits.length} node(s) via marquee` : 'Selection cleared');
+        refreshView(tool, hits);
+      } else {
+        refreshView();
+      }
+      return;
+    }
+
+    if (drag?.kind === 'freehand') {
+      const pts = drag.points;
+      freehandPointsRef.current = null;
+      commitFreehandBrush(drag.tool, pts);
+      return;
+    }
+
+    if (drag?.kind === 'connect') {
+      const draft = connectorDraftRef.current;
+      connectorDraftRef.current = null;
+      if (draft && draft.targetId) {
+        const connId = nextId('conn');
+        execute(
+          {
+            command: 'add_node',
+            artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+            node: {
+              node_type: 'connector',
+              id: connId,
+              source: { endpoint_kind: 'node', node_id: draft.sourceId, port: 'auto' },
+              target: { endpoint_kind: 'node', node_id: draft.targetId, port: 'auto' },
+              routing: 'cubic_bezier',
+              style: {
+                stroke_color: '#1D3557',
+                stroke_width_mm: 0.45,
+                dashed: false,
+                end_padding_mm: 1.8,
+                start_arrow: 'none',
+                end_arrow: connectorArrow,
+                badge: null,
+                label: null,
+              },
+            },
+          },
+          `Connected ${draft.sourceId} → ${draft.targetId}`
+        );
+        setTool('select');
+      } else {
+        refreshView();
+      }
+      return;
+    }
+
+    if (drag?.kind === 'resize' || drag?.kind === 'rotate') {
+      setStatusMessage(
+        drag.kind === 'resize'
+          ? `Resized ${drag.hit.nodeId}`
+          : `Rotated ${drag.hit.nodeId}`
+      );
+      refreshView();
+      return;
+    }
+
     if (drag?.kind === 'eraser' && drag.points.length > 0) {
       execute(
         {
@@ -609,6 +1087,40 @@ export function App() {
         `Applied non-destructive vector eraser mask to ${drag.nodeId}`
       );
     }
+  };
+
+  const commitInlineTextEdit = () => {
+    if (!inlineTextEdit || !doc) {
+      return;
+    }
+    const target = doc.nodes.find(
+      (n): n is RichTextNode => n.id === inlineTextEdit.nodeId && n.node_type === 'rich_text'
+    );
+    if (target) {
+      const trimmed = inlineTextEdit.text.trim();
+      if (trimmed.length > 0) {
+        execute(
+          {
+            command: 'replace_node',
+            node: {
+              ...target,
+              spans: [
+                {
+                  text: trimmed,
+                  bold: target.spans[0]?.bold ?? false,
+                  italic: target.spans[0]?.italic ?? false,
+                  script: 'normal',
+                  color: null,
+                  hyperlink: null,
+                },
+              ],
+            },
+          },
+          `Updated text in ${target.id}`
+        );
+      }
+    }
+    setInlineTextEdit(null);
   };
 
   const placeRegistryIcon = (record: IconRecord) => {
@@ -785,9 +1297,19 @@ export function App() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pt = clientToArtboardMm(event.clientX, event.clientY, rect, doc, activeArtboardId, zoom);
+    const pt = clientToArtboardMm(
+      event.clientX,
+      event.clientY,
+      rect,
+      doc,
+      activeArtboardId,
+      zoom,
+      panMmRef.current
+    );
+    const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+    const visibleIds = new Set(board?.node_ids ?? []);
     const frame = editor.build_canvas_frame() as CanvasFrame;
-    const hitId = hitTestNode(doc, frame, pt);
+    const hitId = hitTestNode(doc, frame, pt, visibleIds);
     const node = doc.nodes.find((n) => n.id === hitId);
     if (node && node.node_type === 'mol3d') {
       setEditingMolNode(node);
@@ -795,6 +1317,23 @@ export function App() {
     } else if (node && node.node_type === 'plot') {
       setEditingPlotNode(node);
       setGraphModalOpen(true);
+    } else if (node && node.node_type === 'rich_text') {
+      const screenPos = artboardMmToCanvasPx(
+        node.position,
+        rect.width,
+        rect.height,
+        doc,
+        activeArtboardId,
+        zoom,
+        panMmRef.current
+      );
+      setInlineTextEdit({
+        nodeId: node.id,
+        text: node.spans.map((s) => s.text).join(''),
+        leftPx: screenPos.x,
+        topPx: screenPos.y,
+        fontSizePx: Math.max(12, node.font_size_pt * (25.4 / 72) * screenPos.scale),
+      });
     }
   };
 
@@ -842,9 +1381,11 @@ export function App() {
     setActiveArtboardId(firstId);
     setSelectedIds([]);
     const nextZoom = mode === 'slides' ? 0.85 : mode === 'poster' ? 0.3 : 1.25;
+    panMmRef.current = { x: 0, y: 0 };
+    setPanMm({ x: 0, y: 0 });
     setZoom(nextZoom);
     setStatusMessage(`Switched mode to ${mode}`);
-    refreshView(tool, [], nextZoom, firstId);
+    refreshView(tool, [], nextZoom, firstId, { x: 0, y: 0 });
   };
 
   const activeBoard = doc?.artboards.find((b) => b.id === activeArtboardId) ?? doc?.artboards[0] ?? null;
@@ -974,6 +1515,7 @@ export function App() {
           )}
           <button
             type="button"
+            data-testid="btn-undo"
             disabled={!canUndo}
             onClick={() => {
               editorRef.current?.undo();
@@ -985,6 +1527,7 @@ export function App() {
           </button>
           <button
             type="button"
+            data-testid="btn-redo"
             disabled={!canRedo}
             onClick={() => {
               editorRef.current?.redo();
@@ -1063,7 +1606,7 @@ export function App() {
           <button
             type="button"
             onClick={() => {
-              const next = Math.min(2.5, +(zoom + 0.15).toFixed(2));
+              const next = Math.min(4.0, +(zoom + 0.15).toFixed(2));
               setZoom(next);
               refreshView(tool, selectedIds, next);
             }}
@@ -1073,6 +1616,15 @@ export function App() {
           </button>
           <button
             type="button"
+            onClick={resetViewport}
+            title="Reset Zoom & Pan (0)"
+            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700"
+          >
+            {panMm.x !== 0 || panMm.y !== 0 ? 'Reset Pan' : '1:1'}
+          </button>
+          <button
+            type="button"
+            data-testid="btn-graphing"
             onClick={() => {
               setEditingPlotNode(null);
               setGraphModalOpen(true);
@@ -1083,6 +1635,7 @@ export function App() {
           </button>
           <button
             type="button"
+            data-testid="btn-mol3d"
             onClick={() => {
               setEditingMolNode(null);
               setMolModalOpen(true);
@@ -1160,16 +1713,43 @@ export function App() {
             {leftTab === 'tools' && (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-1.5">
-                  <ToolBtn active={tool === 'select'} label="Select / Move" onClick={() => setTool('select')} />
-                  <ToolBtn active={tool === 'scissors'} label="Scissors Cut" onClick={() => setTool('scissors')} />
-                  <ToolBtn active={tool === 'eraser'} label="Vector Eraser" onClick={() => setTool('eraser')} />
-                  <ToolBtn active={tool === 'add_antibody'} label="+ IgG Antibody" onClick={() => setTool('add_antibody')} />
-                  <ToolBtn active={tool === 'add_dna'} label="+ DNA Helix" onClick={() => setTool('add_dna')} />
-                  <ToolBtn active={tool === 'add_rna'} label="+ RNA Beads" onClick={() => setTool('add_rna')} />
-                  <ToolBtn active={tool === 'add_vessel'} label="+ Blood Vessel" onClick={() => setTool('add_vessel')} />
-                  <ToolBtn active={tool === 'add_cells'} label="+ Cell Layer" onClick={() => setTool('add_cells')} />
-                  <ToolBtn active={tool === 'add_text'} label="+ Rich Text" onClick={() => setTool('add_text')} />
-                  <ToolBtn active={tool === 'add_table'} label="+ Data Table" onClick={() => setTool('add_table')} />
+                  <ToolBtn testId="tool-select" active={tool === 'select'} label="Select (V)" onClick={() => setTool('select')} />
+                  <ToolBtn testId="tool-connect" active={tool === 'connect'} label="Connect (C)" onClick={() => setTool('connect')} />
+                  <ToolBtn testId="tool-draw_membrane" active={tool === 'draw_membrane'} label="Draw Bilayer (M)" onClick={() => setTool('draw_membrane')} />
+                  <ToolBtn testId="tool-draw_dna" active={tool === 'draw_dna'} label="Draw DNA" onClick={() => setTool('draw_dna')} />
+                  <ToolBtn testId="tool-draw_rna" active={tool === 'draw_rna'} label="Draw RNA" onClick={() => setTool('draw_rna')} />
+                  <ToolBtn testId="tool-draw_vessel" active={tool === 'draw_vessel'} label="Draw Vessel" onClick={() => setTool('draw_vessel')} />
+                  <ToolBtn testId="tool-draw_cells" active={tool === 'draw_cells'} label="Draw Cells" onClick={() => setTool('draw_cells')} />
+                  <ToolBtn testId="tool-scissors" active={tool === 'scissors'} label="Scissors (X)" onClick={() => setTool('scissors')} />
+                  <ToolBtn testId="tool-eraser" active={tool === 'eraser'} label="Eraser (E)" onClick={() => setTool('eraser')} />
+                  <ToolBtn testId="tool-add_antibody" active={tool === 'add_antibody'} label="+ Antibody" onClick={() => setTool('add_antibody')} />
+                  <ToolBtn testId="tool-add_text" active={tool === 'add_text'} label="+ Text (T)" onClick={() => setTool('add_text')} />
+                  <ToolBtn testId="tool-add_table" active={tool === 'add_table'} label="+ Table" onClick={() => setTool('add_table')} />
+                </div>
+
+                {tool === 'connect' && (
+                  <div className="space-y-1 rounded border border-sky-500/30 bg-sky-500/10 p-2">
+                    <div className="text-[10px] font-semibold uppercase text-sky-300">
+                      Connector Arrowhead
+                    </div>
+                    <select
+                      value={connectorArrow}
+                      onChange={(e) =>
+                        setConnectorArrow(
+                          e.target.value as 'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
+                        )
+                      }
+                      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                    >
+                      <option value="activation_arrow">Activation Arrow (→)</option>
+                      <option value="inhibition_t_bar">Inhibition T-Bar (⊣)</option>
+                      <option value="open_arrow">Open Arrow</option>
+                    </select>
+                  </div>
+                )}
+
+                <div className="rounded border border-slate-800 bg-slate-950/60 p-2 text-[10px] leading-relaxed text-slate-400">
+                  Drag empty canvas for marquee select · Space+drag or Middle-click to pan · Wheel to zoom · Double-click text/3D/plot to edit · Ctrl+D duplicate · Arrows nudge
                 </div>
 
                 <label className="flex items-center gap-2 text-slate-300">
@@ -1329,13 +1909,42 @@ export function App() {
           <div className="relative flex-1 overflow-hidden">
             <canvas
               ref={canvasRef}
+              data-testid="studio-canvas"
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               onDoubleClick={handleCanvasDoubleClick}
+              onWheel={handleWheel}
               className="h-full w-full touch-none"
             />
+            {inlineTextEdit && (
+              <input
+                type="text"
+                autoFocus
+                data-testid="inline-text-editor"
+                value={inlineTextEdit.text}
+                onChange={(e) =>
+                  setInlineTextEdit({ ...inlineTextEdit, text: e.target.value })
+                }
+                onBlur={commitInlineTextEdit}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitInlineTextEdit();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setInlineTextEdit(null);
+                  }
+                }}
+                style={{
+                  left: `${inlineTextEdit.leftPx}px`,
+                  top: `${inlineTextEdit.topPx}px`,
+                  fontSize: `${inlineTextEdit.fontSizePx}px`,
+                }}
+                className="absolute z-30 min-w-[160px] rounded border-2 border-sky-400 bg-white px-1.5 py-0.5 font-sans text-slate-900 shadow-lg outline-none"
+              />
+            )}
             {!ready && (
               <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 text-sm">
                 Initializing SciPlate WASM kernel...
@@ -1451,7 +2060,11 @@ export function App() {
                 {selectedNode ? (
                   <div className="space-y-3 rounded border border-slate-800 bg-slate-950/60 p-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sky-300">{selectedNode.id}</span>
+                      <span className="font-semibold text-sky-300">
+                        {selectedIds.length > 1
+                          ? `${selectedIds.length} nodes selected`
+                          : selectedNode.id}
+                      </span>
                       <button
                         type="button"
                         onClick={() => {
@@ -1466,6 +2079,97 @@ export function App() {
                         Delete
                       </button>
                     </div>
+
+                    {selectedIds.length >= 2 && (
+                      <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                        <div className="text-[10px] font-semibold uppercase text-slate-400">
+                          Align & Distribute
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              ['left', 'Left'],
+                              ['center_x', 'Center H'],
+                              ['right', 'Right'],
+                              ['top', 'Top'],
+                              ['center_y', 'Middle V'],
+                              ['bottom', 'Bottom'],
+                            ] as const
+                          ).map(([alignment, label]) => (
+                            <button
+                              key={alignment}
+                              type="button"
+                              onClick={() =>
+                                execute(
+                                  { command: 'align_nodes', node_ids: selectedIds, alignment },
+                                  `Aligned selection (${label})`
+                                )
+                              }
+                              className="rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedIds.length === 1 && (
+                      <div className="flex gap-1.5 border-t border-slate-800 pt-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            execute(
+                              {
+                                command: 'reorder_node_z',
+                                artboard_id: activeArtboardId,
+                                node_id: selectedNode.id,
+                                direction: 'bring_to_front',
+                              },
+                              `Brought ${selectedNode.id} to front`
+                            )
+                          }
+                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                        >
+                          Bring Front
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            execute(
+                              {
+                                command: 'reorder_node_z',
+                                artboard_id: activeArtboardId,
+                                node_id: selectedNode.id,
+                                direction: 'send_to_back',
+                              },
+                              `Sent ${selectedNode.id} to back`
+                            )
+                          }
+                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                        >
+                          Send Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            execute(
+                              {
+                                command: 'duplicate_nodes',
+                                artboard_id: activeArtboardId,
+                                node_ids: [selectedNode.id],
+                                offset_x_mm: 8,
+                                offset_y_mm: 8,
+                              },
+                              `Duplicated ${selectedNode.id}`
+                            )
+                          }
+                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                        >
+                          Duplicate
+                        </button>
+                      </div>
+                    )}
 
                     {selectedNode.node_type === 'icon' && (
                       <div className="space-y-2 border-t border-slate-800 pt-2">
@@ -1724,7 +2428,7 @@ export function App() {
       </div>
 
       <footer className="flex items-center justify-between border-t border-slate-800 bg-slate-900 px-3 py-1 text-[11px] text-slate-400">
-        <span>{statusMessage}</span>
+        <span data-testid="status-bar">{statusMessage}</span>
         <span>
           {activeBoard
             ? `${activeBoard.name} · ${activeBoard.width_mm.toFixed(1)} × ${activeBoard.height_mm.toFixed(1)} mm`
@@ -1767,14 +2471,17 @@ function ToolBtn({
   active,
   label,
   onClick,
+  testId,
 }: {
   active: boolean;
   label: string;
   onClick: () => void;
+  testId?: string;
 }) {
   return (
     <button
       type="button"
+      data-testid={testId}
       onClick={onClick}
       className={`rounded border px-2 py-1.5 text-left font-medium transition ${
         active

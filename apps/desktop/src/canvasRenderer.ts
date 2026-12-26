@@ -14,21 +14,34 @@ import {
   type PlotNode,
   type PointMm,
   type ProteinNode,
+  type RectMm,
   type RichTextNode,
   type ShapeNode,
   type StudioTool,
   type TableNode,
 } from './types';
+import { ROTATE_HANDLE_OFFSET_MM } from './hitTest';
+
+export interface ConnectorDraftOverlay {
+  sourceId: string;
+  from: PointMm;
+  to: PointMm;
+  targetId: string | null;
+}
 
 export interface StudioRenderOptions {
   artboardId: string;
   zoom: number;
+  panMm?: PointMm;
   selectedIds: Set<string>;
   showHandles: boolean;
   tool: StudioTool;
   hoverMm: PointMm | null;
   iconImages: Map<string, HTMLImageElement>;
   posterSections?: Record<string, { x: number; y: number; width: number; height: number }>;
+  marqueeRect?: RectMm | null;
+  freehandPoints?: PointMm[] | null;
+  connectorDraft?: ConnectorDraftOverlay | null;
 }
 
 export function renderStudioDocument(
@@ -58,10 +71,11 @@ export function renderStudioDocument(
   );
   const effectiveZoom = board.width_mm > 400 ? Math.min(options.zoom, fitScale) : options.zoom;
   const scale = PX_PER_MM * effectiveZoom;
+  const pan = options.panMm ?? { x: 0, y: 0 };
   const boardW = board.width_mm * scale;
   const boardH = board.height_mm * scale;
-  const offsetX = Math.max(24, (widthPx - boardW) * 0.5);
-  const offsetY = Math.max(24, (heightPx - boardH) * 0.5);
+  const offsetX = Math.max(24, (widthPx - boardW) * 0.5) + pan.x * scale;
+  const offsetY = Math.max(24, (heightPx - boardH) * 0.5) + pan.y * scale;
 
   ctx.translate(offsetX, offsetY);
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
@@ -176,9 +190,61 @@ export function renderStudioDocument(
         ctx.lineWidth = 0.45;
         ctx.setLineDash([1.4, 1.0]);
         ctx.strokeRect(rect.x - 0.8, rect.y - 0.8, rect.width + 1.6, rect.height + 1.6);
+        ctx.setLineDash([]);
+        if (options.selectedIds.size === 1) {
+          drawTransformGizmo(ctx, rect);
+        }
         ctx.restore();
       }
     }
+  }
+
+  if (options.marqueeRect) {
+    const m = options.marqueeRect;
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+    ctx.strokeStyle = '#0284C7';
+    ctx.lineWidth = 0.45;
+    ctx.setLineDash([1.6, 1.0]);
+    ctx.fillRect(m.x, m.y, m.width, m.height);
+    ctx.strokeRect(m.x, m.y, m.width, m.height);
+    ctx.restore();
+  }
+
+  if (options.freehandPoints && options.freehandPoints.length >= 2) {
+    ctx.save();
+    ctx.strokeStyle = '#0EA5E9';
+    ctx.lineWidth = 0.65;
+    ctx.setLineDash([1.5, 1.0]);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(options.freehandPoints[0].x, options.freehandPoints[0].y);
+    for (let i = 1; i < options.freehandPoints.length; i++) {
+      ctx.lineTo(options.freehandPoints[i].x, options.freehandPoints[i].y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (options.connectorDraft) {
+    const d = options.connectorDraft;
+    ctx.save();
+    ctx.strokeStyle = d.targetId ? '#10B981' : '#0EA5E9';
+    ctx.lineWidth = 0.65;
+    ctx.setLineDash([1.8, 1.2]);
+    ctx.beginPath();
+    ctx.moveTo(d.from.x, d.from.y);
+    ctx.lineTo(d.to.x, d.to.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (d.targetId && frame.bounds[d.targetId]) {
+      const tb = frame.bounds[d.targetId];
+      ctx.strokeStyle = '#10B981';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(tb.x - 1.2, tb.y - 1.2, tb.width + 2.4, tb.height + 2.4);
+    }
+    ctx.restore();
   }
 
   if (doc.slide_master && doc.document_mode === 'slides') {
@@ -220,29 +286,107 @@ export function renderStudioDocument(
   ctx.restore();
 }
 
+export function getViewportTransform(
+  canvasWidthPx: number,
+  canvasHeightPx: number,
+  doc: BiofigDocument,
+  artboardId: string,
+  zoom: number,
+  panMm: PointMm = { x: 0, y: 0 }
+): { scale: number; offsetX: number; offsetY: number } {
+  const board = doc.artboards.find((b) => b.id === artboardId) ?? doc.artboards[0];
+  const fitScale = Math.min(
+    (canvasWidthPx - 48) / Math.max(1, (board?.width_mm ?? 180) * PX_PER_MM),
+    (canvasHeightPx - 48) / Math.max(1, (board?.height_mm ?? 120) * PX_PER_MM)
+  );
+  const effectiveZoom = (board?.width_mm ?? 180) > 400 ? Math.min(zoom, fitScale) : zoom;
+  const scale = PX_PER_MM * effectiveZoom;
+  const boardW = (board?.width_mm ?? 180) * scale;
+  const boardH = (board?.height_mm ?? 120) * scale;
+  const offsetX = Math.max(24, (canvasWidthPx - boardW) * 0.5) + panMm.x * scale;
+  const offsetY = Math.max(24, (canvasHeightPx - boardH) * 0.5) + panMm.y * scale;
+  return { scale, offsetX, offsetY };
+}
+
 export function clientToArtboardMm(
   clientX: number,
   clientY: number,
   canvasRect: DOMRect,
   doc: BiofigDocument,
   artboardId: string,
-  zoom: number
+  zoom: number,
+  panMm: PointMm = { x: 0, y: 0 }
 ): PointMm {
-  const board = doc.artboards.find((b) => b.id === artboardId) ?? doc.artboards[0];
-  const fitScale = Math.min(
-    (canvasRect.width - 48) / Math.max(1, (board?.width_mm ?? 180) * PX_PER_MM),
-    (canvasRect.height - 48) / Math.max(1, (board?.height_mm ?? 120) * PX_PER_MM)
+  const { scale, offsetX, offsetY } = getViewportTransform(
+    canvasRect.width,
+    canvasRect.height,
+    doc,
+    artboardId,
+    zoom,
+    panMm
   );
-  const effectiveZoom = (board?.width_mm ?? 180) > 400 ? Math.min(zoom, fitScale) : zoom;
-  const scale = PX_PER_MM * effectiveZoom;
-  const boardW = (board?.width_mm ?? 180) * scale;
-  const boardH = (board?.height_mm ?? 120) * scale;
-  const offsetX = Math.max(24, (canvasRect.width - boardW) * 0.5);
-  const offsetY = Math.max(24, (canvasRect.height - boardH) * 0.5);
   return {
     x: (clientX - canvasRect.left - offsetX) / scale,
     y: (clientY - canvasRect.top - offsetY) / scale,
   };
+}
+
+export function artboardMmToCanvasPx(
+  pt: PointMm,
+  canvasWidthPx: number,
+  canvasHeightPx: number,
+  doc: BiofigDocument,
+  artboardId: string,
+  zoom: number,
+  panMm: PointMm = { x: 0, y: 0 }
+): { x: number; y: number; scale: number } {
+  const { scale, offsetX, offsetY } = getViewportTransform(
+    canvasWidthPx,
+    canvasHeightPx,
+    doc,
+    artboardId,
+    zoom,
+    panMm
+  );
+  return {
+    x: offsetX + pt.x * scale,
+    y: offsetY + pt.y * scale,
+    scale,
+  };
+}
+
+function drawTransformGizmo(ctx: CanvasRenderingContext2D, rect: RectMm): void {
+  const cx = rect.x + rect.width * 0.5;
+  const rotY = rect.y - ROTATE_HANDLE_OFFSET_MM;
+
+  ctx.beginPath();
+  ctx.strokeStyle = '#0284C7';
+  ctx.lineWidth = 0.4;
+  ctx.moveTo(cx, rect.y - 0.8);
+  ctx.lineTo(cx, rotY);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, rotY, 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.strokeStyle = '#0284C7';
+  ctx.lineWidth = 0.45;
+  ctx.stroke();
+
+  const corners: Array<[number, number]> = [
+    [rect.x, rect.y],
+    [rect.x + rect.width, rect.y],
+    [rect.x + rect.width, rect.y + rect.height],
+    [rect.x, rect.y + rect.height],
+  ];
+  for (const [x, y] of corners) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#0284C7';
+    ctx.lineWidth = 0.45;
+    ctx.fillRect(x - 1.3, y - 1.3, 2.6, 2.6);
+    ctx.strokeRect(x - 1.3, y - 1.3, 2.6, 2.6);
+  }
 }
 
 function drawArtboardGrid(

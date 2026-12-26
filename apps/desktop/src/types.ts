@@ -590,12 +590,14 @@ export interface CanvasFrame {
 
 export type StudioTool =
   | 'select'
+  | 'connect'
   | 'scissors'
   | 'eraser'
-  | 'add_dna'
-  | 'add_rna'
-  | 'add_vessel'
-  | 'add_cells'
+  | 'draw_membrane'
+  | 'draw_dna'
+  | 'draw_rna'
+  | 'draw_vessel'
+  | 'draw_cells'
   | 'add_antibody'
   | 'add_text'
   | 'add_table';
