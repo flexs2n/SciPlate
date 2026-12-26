@@ -99,6 +99,15 @@ struct SciDrawMetaEntry {
     spdx: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct NihBioArtMetaEntry {
+    file: String,
+    name: Option<String>,
+    category: Option<String>,
+    bioart_id: Option<String>,
+    url: Option<String>,
+}
+
 pub fn build_open_icon_pack(
     config: &PackBuildConfig,
     db_path: &Path,
@@ -298,17 +307,20 @@ pub fn build_open_icon_pack(
 }
 
 fn select_balanced_web_sample(records: &[IconRecord], limit: usize) -> Vec<IconRecord> {
-    let mut by_cat: BTreeMap<&str, Vec<&IconRecord>> = BTreeMap::new();
+    let mut by_bucket: BTreeMap<(&str, &str), Vec<&IconRecord>> = BTreeMap::new();
     for rec in records {
         if rec.svg_inline.len() <= 24 * 1024 {
-            by_cat.entry(rec.category.as_str()).or_default().push(rec);
+            by_bucket
+                .entry((rec.source.as_str(), rec.category.as_str()))
+                .or_default()
+                .push(rec);
         }
     }
     let mut out = Vec::with_capacity(limit.min(records.len()));
     let mut round = 0usize;
     while out.len() < limit {
         let mut added_any = false;
-        for bucket in by_cat.values() {
+        for bucket in by_bucket.values() {
             if let Some(&rec) = bucket.get(round) {
                 out.push(rec.clone());
                 added_any = true;
@@ -343,7 +355,8 @@ fn collect_bioicons_candidates(
         return Ok(());
     }
     let raw = fs::read_to_string(&catalog_path)?;
-    let entries: Vec<BioiconsCatalogEntry> = serde_json::from_str(&raw)?;
+    let entries: Vec<BioiconsCatalogEntry> =
+        serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
     for entry in entries {
         let candidate_path = icons_root
             .join(&entry.license)
@@ -427,6 +440,44 @@ fn collect_nih_bioart_candidates(
     if !dir.exists() {
         return Ok(());
     }
+    let meta_path = dir.join("metadata.json");
+    if meta_path.exists() {
+        let raw = fs::read_to_string(&meta_path)?;
+        let entries: Vec<NihBioArtMetaEntry> =
+            serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
+        for entry in entries {
+            let svg_path = dir.join(&entry.file);
+            if !svg_path.exists() {
+                continue;
+            }
+            let stem = svg_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("bioart");
+            let name = entry.name.unwrap_or_else(|| humanize_name(stem));
+            let category = entry.category.unwrap_or_else(|| "NIH BioArt".to_string());
+            let url = entry
+                .url
+                .or_else(|| {
+                    entry
+                        .bioart_id
+                        .as_deref()
+                        .map(|id| format!("https://bioart.niaid.nih.gov/bioart/{}", id))
+                })
+                .or_else(|| Some("https://bioart.niaid.nih.gov".to_string()));
+            out.push(RawIconCandidate {
+                id: sanitize_id(&format!("nih_bioart_{}_{}", category, stem)),
+                name,
+                category,
+                author: "NIAID Visual & Medical Arts".to_string(),
+                source: "NIH BioArt Source".to_string(),
+                spdx: "CC0-1.0".to_string(),
+                url,
+                svg_path,
+            });
+        }
+        return Ok(());
+    }
     let mut svg_files = Vec::new();
     walk_svg_files(dir, &mut svg_files)?;
     for svg_path in svg_files {
@@ -464,7 +515,8 @@ fn collect_scidraw_candidates(
     let meta_path = dir.join("metadata.json");
     if meta_path.exists() {
         let raw = fs::read_to_string(&meta_path)?;
-        let entries: Vec<SciDrawMetaEntry> = serde_json::from_str(&raw)?;
+        let entries: Vec<SciDrawMetaEntry> =
+            serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
         for entry in entries {
             let svg_path = dir.join(&entry.file);
             if !svg_path.exists() {
@@ -531,7 +583,7 @@ fn collect_manifest_candidates(
         return Ok(());
     }
     let raw = fs::read_to_string(&manifest_path)?;
-    let entries: Vec<ManifestEntry> = serde_json::from_str(&raw)?;
+    let entries: Vec<ManifestEntry> = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
     for entry in entries {
         let svg_path = dir.join(&entry.file);
         if !svg_path.exists() {

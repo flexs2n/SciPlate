@@ -201,26 +201,56 @@ mod tests {
         )
         .unwrap();
 
+        let nih_dir = tmp.join("nih-bioart");
+        let scidraw_dir = tmp.join("scidraw");
+        std::fs::create_dir_all(&nih_dir).unwrap();
+        std::fs::create_dir_all(&scidraw_dir).unwrap();
+
+        let nih_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 40\"><rect x=\"4\" y=\"4\" width=\"32\" height=\"32\" fill=\"#2a9d8f\"/></svg>";
+        let scidraw_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 40\"><polygon points=\"20,4 36,36 4,36\" fill=\"#457b9d\"/></svg>";
+        std::fs::write(nih_dir.join("actin_filament.svg"), nih_svg).unwrap();
+        std::fs::write(
+            nih_dir.join("metadata.json"),
+            r#"[{"file":"actin_filament.svg","name":"Actin Filament","category":"Cell Biology","bioart_id":"8"}]"#,
+        )
+        .unwrap();
+        std::fs::write(scidraw_dir.join("pipettor.svg"), scidraw_svg).unwrap();
+        std::fs::write(
+            scidraw_dir.join("metadata.json"),
+            r#"[{"file":"pipettor.svg","name":"Repeating Pipettor","category":"Lab Equipment","author":"SciDraw Author","doi":"10.5281/zenodo.3926085","spdx":"CC-BY-4.0"}]"#,
+        )
+        .unwrap();
+
         let db_path = tmp.join("pack.sqlite");
         let web_path = tmp.join("web_icons.json");
         let report_path = tmp.join("report.json");
 
         let mut cfg = PackBuildConfig::with_defaults();
         cfg.bioicons_dir = Some(bioicons_dir);
+        cfg.nih_bioart_dir = Some(nih_dir);
+        cfg.scidraw_dir = Some(scidraw_dir);
         let report =
             build_open_icon_pack(&cfg, &db_path, Some(&web_path), Some(&report_path)).unwrap();
 
-        assert_eq!(report.total_discovered, 2);
-        assert_eq!(report.indexed_count, 1);
+        assert_eq!(report.total_discovered, 4);
+        assert_eq!(report.indexed_count, 3);
         assert_eq!(report.skipped_license, 1);
+        assert_eq!(report.by_source.get("NIH BioArt Source"), Some(&1));
+        assert_eq!(report.by_source.get("SciDraw"), Some(&1));
         assert!(web_path.exists());
         assert!(report_path.exists());
 
         let reg = IconRegistry::open_file(&db_path).unwrap();
-        assert_eq!(reg.count().unwrap(), 1);
+        assert_eq!(reg.count().unwrap(), 3);
         let hits = reg.search("Servier", LicensePolicy::CcBySafe, 5).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].spdx, "CC-BY-3.0");
+        let nih_hits = reg.search("Actin", LicensePolicy::Cc0Only, 5).unwrap();
+        assert_eq!(nih_hits.len(), 1);
+        assert_eq!(nih_hits[0].spdx, "CC0-1.0");
+        let sd_hits = reg.search("Pipettor", LicensePolicy::CcBySafe, 5).unwrap();
+        assert_eq!(sd_hits.len(), 1);
+        assert_eq!(sd_hits[0].spdx, "CC-BY-4.0");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
