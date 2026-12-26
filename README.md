@@ -35,12 +35,22 @@ cargo run -p sciplate-cli -- reflow-poster poster.biofig --orientation portrait 
 cargo run -p sciplate-cli -- mcp --fixtures fixtures/open-svgs
 ```
 
-### SciPlate v1.0 Desktop Studio (WASM + Tauri v2)
+### Bulk Open Icon Starter Pack (3,000+ Oklab-Normalized Icons)
+
+```bash
+./scripts/harvest-open-icons.sh
+# Windows PowerShell:
+# .\scripts\harvest-open-icons.ps1
+```
+
+### SciPlate v2.0 Desktop Studio (WASM + Tauri v2 + Playwright E2E)
 
 ```bash
 cargo build --release -p biofig-wasm --target wasm32-unknown-unknown
 wasm-bindgen target/wasm32-unknown-unknown/release/biofig_wasm.wasm --out-dir apps/desktop/src/wasm --target web
 pnpm --dir apps/desktop install
+pnpm --dir apps/desktop run build
+pnpm --dir apps/desktop run test:e2e
 pnpm --dir apps/desktop dev
 ```
 
