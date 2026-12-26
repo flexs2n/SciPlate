@@ -159,9 +159,12 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await page.mouse.dblclick(tx + 12, ty + 8);
     const editor = page.getByTestId('inline-text-editor');
     await expect(editor).toBeVisible();
+    await page.getByTestId('fmt-bold').click();
+    await page.getByTestId('fmt-italic').click();
+    await page.getByTestId('fmt-sup').click();
     await editor.fill('ATP Synthase Complex');
     await editor.press('Enter');
-    await expect(page.getByTestId('status-bar')).toContainText('Updated text in text_');
+    await expect(page.getByTestId('status-bar')).toContainText('Updated rich text in text_');
 
     await page.mouse.move(tx, ty);
     await page.mouse.wheel(0, -120);
@@ -184,5 +187,77 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(page.getByTestId('status-bar')).toContainText(
       'Loaded dataset "dropped_assay.csv" into Graphing Studio'
     );
+  });
+
+  test('browses 20+ curated wet-lab templates and loads ELISA and Synapse workflows', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'templates', exact: true }).click();
+    await expect(page.getByText('Wet-Lab Templates (22)')).toBeVisible();
+
+    await page.getByTestId('template-search').fill('ELISA');
+    await page.getByTestId('tpl-elisa_assay_workflow').click();
+    await expect(page.getByTestId('status-bar')).toContainText(
+      'Loaded template: Sandwich ELISA Assay Workflow'
+    );
+
+    await page.getByTestId('template-search').fill('Synapse');
+    await page.getByTestId('tpl-neuro_synapse').click();
+    await expect(page.getByTestId('status-bar')).toContainText(
+      'Loaded template: Neuroscience Chemical Synapse'
+    );
+  });
+
+  test('supports object grouping (Ctrl+G / Ctrl+Shift+G) and click-to-edit table cells', async ({
+    page,
+  }) => {
+    const canvas = page.getByTestId('studio-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) {
+      return;
+    }
+
+    await page.mouse.move(box.x + box.width * 0.12, box.y + box.height * 0.12);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.88, box.y + box.height * 0.88, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('btn-group')).toBeVisible();
+
+    await page.keyboard.press('Control+g');
+    await expect(page.getByTestId('status-bar')).toContainText('Grouped');
+    await expect(page.getByTestId('btn-ungroup')).toBeVisible();
+
+    await page.keyboard.press('Control+Shift+G');
+    await expect(page.getByTestId('status-bar')).toContainText('Ungrouped');
+
+    await page.getByTestId('tool-add_table').click();
+    const tx = box.x + box.width * 0.42;
+    const ty = box.y + box.height * 0.42;
+    await page.mouse.click(tx, ty);
+    await expect(page.getByTestId('status-bar')).toContainText('Added Native Table');
+
+    await page.mouse.dblclick(tx + 24, ty + 14);
+    const cellInput = page.getByTestId('inline-table-cell-editor');
+    await expect(cellInput).toBeVisible();
+    await cellInput.fill('IC50 (nM)');
+    await cellInput.press('Enter');
+    await expect(page.getByTestId('status-bar')).toContainText('Updated cell');
+  });
+
+  test('provides one-click open icon pack installer and 3D PDB/AlphaFold fetch controls', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'icons', exact: true }).click();
+    await page.getByTestId('btn-install-icon-pack').click();
+    await expect(page.getByTestId('icon-pack-progress')).toContainText('Oklab icons');
+
+    await page.getByTestId('btn-mol3d').click();
+    await expect(page.getByTestId('provider-rcsb')).toBeVisible();
+    await expect(page.getByTestId('provider-alphafold')).toBeVisible();
+    await page.getByTestId('provider-alphafold').click();
+    await page.getByTestId('mol3d-accession-input').fill('P69905');
+    await expect(page.getByTestId('btn-fetch-structure')).toBeEnabled();
+    await page.getByRole('button', { name: 'Close' }).click();
   });
 });
