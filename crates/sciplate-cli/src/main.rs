@@ -11,7 +11,8 @@ use biofig_core::{
     run_preflight,
 };
 use biofig_io::{
-    ExportFormat, ExportOptions, IconRegistry, export_to_directory, restyle_document,
+    ExportFormat, ExportOptions, IconRegistry, PackBuildConfig, build_open_icon_pack,
+    export_to_directory, restyle_document,
 };
 use clap::{Parser, Subcommand};
 
@@ -80,6 +81,32 @@ enum Commands {
     },
 }
 
+#[derive(Debug, clap::Args)]
+struct BuildPackArgs {
+    #[arg(long)]
+    bioicons_dir: Option<PathBuf>,
+    #[arg(long)]
+    healthicons_dir: Option<PathBuf>,
+    #[arg(long)]
+    nih_bioart_dir: Option<PathBuf>,
+    #[arg(long)]
+    scidraw_dir: Option<PathBuf>,
+    #[arg(long)]
+    manifest_dir: Vec<PathBuf>,
+    #[arg(long, default_value = "packs/sciplate-starter-pack.sqlite")]
+    db: PathBuf,
+    #[arg(long)]
+    web_index: Option<PathBuf>,
+    #[arg(long)]
+    report: Option<PathBuf>,
+    #[arg(long, default_value = "CC_BY_SAFE")]
+    policy: String,
+    #[arg(long, default_value_t = 240)]
+    web_limit: usize,
+    #[arg(long)]
+    max_icons: Option<usize>,
+}
+
 #[derive(Debug, Subcommand)]
 enum IconCommands {
     Index {
@@ -88,6 +115,7 @@ enum IconCommands {
         #[arg(long, default_value = "sciplate-icons.sqlite")]
         db: PathBuf,
     },
+    BuildPack(Box<BuildPackArgs>),
     Search {
         query: String,
         #[arg(long, default_value = "sciplate-icons.sqlite")]
@@ -263,6 +291,36 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     .import_manifest_dir(&fixtures)
                     .map_err(|e| e.to_string())?;
                 println!("Indexed {} icons into {}", count, db.display());
+                Ok(ExitCode::SUCCESS)
+            }
+            IconCommands::BuildPack(args) => {
+                let mut config = PackBuildConfig::with_defaults();
+                config.bioicons_dir = args.bioicons_dir;
+                config.healthicons_dir = args.healthicons_dir;
+                config.nih_bioart_dir = args.nih_bioart_dir;
+                config.scidraw_dir = args.scidraw_dir;
+                config.manifest_dirs = args.manifest_dir;
+                config.policy = Some(parse_policy(&args.policy));
+                config.web_index_limit = args.web_limit;
+                config.max_icons = args.max_icons;
+
+                let summary = build_open_icon_pack(
+                    &config,
+                    &args.db,
+                    args.web_index.as_deref(),
+                    args.report.as_deref(),
+                )
+                .map_err(|e| e.to_string())?;
+
+                println!(
+                    "Built open icon pack: discovered={}, indexed={}, skipped_license={}, skipped_dup={}, skipped_raster={}, skipped_parse={}",
+                    summary.total_discovered,
+                    summary.indexed_count,
+                    summary.skipped_license,
+                    summary.skipped_duplicate,
+                    summary.skipped_raster_only,
+                    summary.skipped_parse_error
+                );
                 Ok(ExitCode::SUCCESS)
             }
             IconCommands::Search {

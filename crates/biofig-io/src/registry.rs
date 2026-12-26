@@ -109,6 +109,46 @@ impl IconRegistry {
         Ok(())
     }
 
+    pub fn upsert_batch(&mut self, icons: &[IconRecord]) -> Result<usize, IoError> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut insert_icon = tx.prepare(
+                "INSERT OR REPLACE INTO icons (id, name, category, author, source, spdx, url, sha256, svg_inline)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            let mut delete_fts = tx.prepare("DELETE FROM icons_fts WHERE id = ?1")?;
+            let mut insert_fts = tx.prepare(
+                "INSERT INTO icons_fts (id, name, category, author, source, spdx)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+
+            for icon in icons {
+                insert_icon.execute(params![
+                    icon.id,
+                    icon.name,
+                    icon.category,
+                    icon.author,
+                    icon.source,
+                    icon.spdx,
+                    icon.url,
+                    icon.sha256,
+                    icon.svg_inline,
+                ])?;
+                delete_fts.execute(params![icon.id])?;
+                insert_fts.execute(params![
+                    icon.id,
+                    icon.name,
+                    icon.category,
+                    icon.author,
+                    icon.source,
+                    icon.spdx,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(icons.len())
+    }
+
     pub fn import_manifest_dir(&self, fixtures_dir: &Path) -> Result<usize, IoError> {
         let manifest_path = fixtures_dir.join("manifest.json");
         let manifest_raw = fs::read_to_string(&manifest_path)?;

@@ -1,6 +1,7 @@
 pub mod error;
 pub mod export;
 pub mod mol3d_io;
+pub mod pack_builder;
 pub mod pptx_export;
 pub mod registry;
 pub mod restyle;
@@ -16,6 +17,7 @@ pub use mol3d_io::{
     alphafold_download_url, bake_mol3d_from_content, bake_mol3d_from_file, bake_mol3d_png_bytes,
     encode_base64, rcsb_download_url, write_cached_mol3d_png,
 };
+pub use pack_builder::{PackBuildConfig, PackBuildReport, build_open_icon_pack, canonicalize_spdx};
 pub use pptx_export::export_pptx_bytes;
 pub use registry::{IconRecord, IconRegistry, compute_sha256};
 pub use restyle::restyle_document;
@@ -165,5 +167,61 @@ mod tests {
 
         assert!(archive.by_name("ppt/media/artwork2.svg").is_ok());
         assert!(archive.by_name("ppt/media/artwork2.png").is_ok());
+    }
+
+    #[test]
+    fn builds_normalized_fts5_icon_pack_and_filters_copyleft() {
+        let tmp = std::env::temp_dir().join("sciplate_pack_builder_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let bioicons_dir = tmp.join("bioicons");
+        let svg_dir = bioicons_dir
+            .join("static")
+            .join("icons")
+            .join("cc-by-3.0")
+            .join("Cell_lines")
+            .join("Servier");
+        let sa_dir = bioicons_dir
+            .join("static")
+            .join("icons")
+            .join("cc-by-sa-4.0")
+            .join("Misc")
+            .join("Other");
+        std::fs::create_dir_all(&svg_dir).unwrap();
+        std::fs::create_dir_all(&sa_dir).unwrap();
+
+        let sample_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 40 40\"><circle cx=\"20\" cy=\"20\" r=\"12\" fill=\"#e76f51\"/></svg>";
+        std::fs::write(svg_dir.join("T_cell.svg"), sample_svg).unwrap();
+        std::fs::write(sa_dir.join("Blocked.svg"), sample_svg).unwrap();
+        std::fs::write(
+            bioicons_dir.join("static").join("icons.json"),
+            r#"[
+                {"name":"T_cell","category":"Cell_lines","license":"cc-by-3.0","author":"Servier"},
+                {"name":"Blocked","category":"Misc","license":"cc-by-sa-4.0","author":"Other"}
+            ]"#,
+        )
+        .unwrap();
+
+        let db_path = tmp.join("pack.sqlite");
+        let web_path = tmp.join("web_icons.json");
+        let report_path = tmp.join("report.json");
+
+        let mut cfg = PackBuildConfig::with_defaults();
+        cfg.bioicons_dir = Some(bioicons_dir);
+        let report =
+            build_open_icon_pack(&cfg, &db_path, Some(&web_path), Some(&report_path)).unwrap();
+
+        assert_eq!(report.total_discovered, 2);
+        assert_eq!(report.indexed_count, 1);
+        assert_eq!(report.skipped_license, 1);
+        assert!(web_path.exists());
+        assert!(report_path.exists());
+
+        let reg = IconRegistry::open_file(&db_path).unwrap();
+        assert_eq!(reg.count().unwrap(), 1);
+        let hits = reg.search("Servier", LicensePolicy::CcBySafe, 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].spdx, "CC-BY-3.0");
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
