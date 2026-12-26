@@ -194,8 +194,14 @@ mod tests {
             PlotKind::DoseResponse4pl,
             &PlotStyle::default(),
         );
-        assert!(dr_plot.svg.contains("<path "));
-        assert!(dr_plot.summary_line.contains("IC50"));
+        assert!(dr_plot.svg.contains("data-series=\"WT GPCR\""));
+        assert!(dr_plot.svg.contains("data-series=\"Mutant E134Q\""));
+        assert!(dr_plot.summary_line.contains("WT GPCR: IC50="));
+        assert!(dr_plot.summary_line.contains("Mutant E134Q: IC50="));
+
+        let wt_fit = fit_4pl_dose_response(&sample_dose_response_dataset().xy_points(0)).unwrap();
+        let mut_fit = fit_4pl_dose_response(&sample_dose_response_dataset().xy_points(1)).unwrap();
+        assert!(mut_fit.ic50 > wt_fit.ic50 * 4.0);
     }
 
     fn true_ic50_log10(v: f64) -> f64 {

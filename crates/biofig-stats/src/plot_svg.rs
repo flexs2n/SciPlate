@@ -358,19 +358,32 @@ fn render_xy_plot(
     plot_h: f64,
     font_mm: f64,
 ) -> String {
-    let pts = dataset.xy_points(0);
-    if pts.is_empty() {
+    let series_points: Vec<(usize, Vec<(f64, f64)>)> = (0..dataset.groups.len())
+        .map(|idx| (idx, dataset.xy_points(idx)))
+        .filter(|(_, pts)| !pts.is_empty())
+        .collect();
+    if series_points.is_empty() {
         return "No XY data points".to_string();
     }
 
     let is_log_x = kind == PlotKind::DoseResponse4pl;
     let map_x_raw = |x: f64| if is_log_x { x.max(1e-9).log10() } else { x };
-    let x_min = pts.iter().map(|p| map_x_raw(p.0)).fold(f64::INFINITY, f64::min);
-    let x_max = pts.iter().map(|p| map_x_raw(p.0)).fold(f64::NEG_INFINITY, f64::max);
-    let x_span = (x_max - x_min).max(1e-6);
+    let mut x_min = f64::INFINITY;
+    let mut x_max = f64::NEG_INFINITY;
+    let mut y_min = 0.0_f64;
+    let mut y_max = 1.0_f64;
 
-    let y_min = 0.0_f64.min(pts.iter().map(|p| p.1).fold(0.0_f64, f64::min));
-    let y_max = pts.iter().map(|p| p.1).fold(1.0_f64, f64::max) * 1.15;
+    for (_, pts) in &series_points {
+        for &(x, y) in pts {
+            let xm = map_x_raw(x);
+            x_min = x_min.min(xm);
+            x_max = x_max.max(xm);
+            y_min = y_min.min(y);
+            y_max = y_max.max(y);
+        }
+    }
+    let x_span = (x_max - x_min).max(1e-6);
+    y_max *= 1.15;
     let y_span = (y_max - y_min).max(1e-6);
 
     draw_y_ticks(out, left, top, plot_h, y_min, y_max, font_mm, style);
@@ -405,10 +418,17 @@ fn render_xy_plot(
         );
     }
 
-    let primary = &style.palette[0];
-    let accent = &style.palette[2 % style.palette.len()];
+    let palette_len = style.palette.len().max(1);
+    let mut annotations = Vec::with_capacity(series_points.len());
 
-    if let Some(group) = dataset.groups.first() {
+    for (legend_row, (g_idx, pts)) in series_points.iter().enumerate() {
+        let group = &dataset.groups[*g_idx];
+        let series_color = style
+            .palette
+            .get(*g_idx % palette_len)
+            .map(String::as_str)
+            .unwrap_or("#2A9D8F");
+
         for (r_idx, &x) in dataset.x_values.iter().enumerate() {
             let vals = group.row_active_values(r_idx);
             if let Ok(sum) = summarize_values(&vals) {
@@ -421,85 +441,92 @@ fn render_xy_plot(
                 if err > 1e-6 {
                     let _ = write!(
                         out,
-                        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.26\"/>",
+                        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.24\"/>",
                         fmt(sx),
                         fmt(to_sy(sum.mean + err)),
                         fmt(sx),
                         fmt(to_sy(sum.mean - err)),
-                        escape_xml(&style.axis_color)
+                        escape_xml(series_color)
                     );
                 }
                 let _ = write!(
                     out,
-                    "<circle cx=\"{}\" cy=\"{}\" r=\"0.95\" fill=\"{}\" stroke=\"{}\" stroke-width=\"0.28\"/>",
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"0.95\" fill=\"{}\" stroke=\"{}\" stroke-width=\"0.26\"/>",
                     fmt(sx),
                     fmt(sy),
-                    escape_xml(accent),
+                    escape_xml(series_color),
                     escape_xml(&style.axis_color)
                 );
             }
         }
-    }
 
-    let (curve, annotation) = match kind {
-        PlotKind::DoseResponse4pl => match fit_4pl_dose_response(&pts) {
-            Ok(fit) => (
-                fit.curve_points,
-                format!(
-                    "4PL IC50 = {:.2}, Hill = {:.2}, R² = {:.3}",
-                    fit.ic50, fit.hill_slope, fit.r_squared
+        let (curve, short_label) = match kind {
+            PlotKind::DoseResponse4pl => match fit_4pl_dose_response(pts) {
+                Ok(fit) => (
+                    fit.curve_points,
+                    format!(
+                        "{}: IC50={:.2}, Hill={:.2}, R²={:.3}",
+                        group.name, fit.ic50, fit.hill_slope, fit.r_squared
+                    ),
                 ),
-            ),
-            Err(e) => (Vec::new(), e.to_string()),
-        },
-        PlotKind::MichaelisMenten => match fit_michaelis_menten(&pts) {
-            Ok(fit) => (
-                fit.curve_points,
-                format!(
-                    "Vmax = {:.1}, Km = {:.2}, R² = {:.3}",
-                    fit.v_max, fit.k_m, fit.r_squared
+                Err(e) => (Vec::new(), format!("{}: {}", group.name, e)),
+            },
+            PlotKind::MichaelisMenten => match fit_michaelis_menten(pts) {
+                Ok(fit) => (
+                    fit.curve_points,
+                    format!(
+                        "{}: Vmax={:.1}, Km={:.2}, R²={:.3}",
+                        group.name, fit.v_max, fit.k_m, fit.r_squared
+                    ),
                 ),
-            ),
-            Err(e) => (Vec::new(), e.to_string()),
-        },
-        _ => match fit_linear(&pts) {
-            Ok(fit) => (
-                fit.curve_points,
-                format!(
-                    "y = {:.2}x + {:.2}, R² = {:.3}",
-                    fit.slope, fit.intercept, fit.r_squared
+                Err(e) => (Vec::new(), format!("{}: {}", group.name, e)),
+            },
+            _ => match fit_linear(pts) {
+                Ok(fit) => (
+                    fit.curve_points,
+                    format!(
+                        "{}: y={:.2}x+{:.2}, R²={:.3}",
+                        group.name, fit.slope, fit.intercept, fit.r_squared
+                    ),
                 ),
-            ),
-            Err(e) => (Vec::new(), e.to_string()),
-        },
-    };
+                Err(e) => (Vec::new(), format!("{}: {}", group.name, e)),
+            },
+        };
 
-    if curve.len() >= 2 {
-        let mut d = String::new();
-        for (idx, &(x, y)) in curve.iter().enumerate() {
-            let cmd = if idx == 0 { "M" } else { "L" };
-            let _ = write!(d, "{}{} {}", cmd, fmt(to_sx(x)), fmt(to_sy(y)));
+        if curve.len() >= 2 {
+            let mut d = String::new();
+            for (idx, &(x, y)) in curve.iter().enumerate() {
+                let cmd = if idx == 0 { "M" } else { "L" };
+                let _ = write!(d, "{}{} {}", cmd, fmt(to_sx(x)), fmt(to_sy(y)));
+            }
+            let _ = write!(
+                out,
+                "<path data-series=\"{}\" d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"0.55\" stroke-linecap=\"round\"/>",
+                escape_xml(&group.name),
+                d,
+                escape_xml(series_color)
+            );
         }
+
+        let legend_y = top + 3.0 + legend_row as f64 * (font_mm * 1.15);
         let _ = write!(
             out,
-            "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"0.55\" stroke-linecap=\"round\"/>",
-            d,
-            escape_xml(primary)
+            "<circle cx=\"{}\" cy=\"{}\" r=\"0.85\" fill=\"{}\"/>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"start\" font-family=\"{}, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
+            fmt(left + 2.2),
+            fmt(legend_y - font_mm * 0.25),
+            escape_xml(series_color),
+            fmt(left + 4.0),
+            fmt(legend_y),
+            escape_xml(&style.font_family),
+            fmt(font_mm * 0.72),
+            escape_xml(series_color),
+            escape_xml(&short_label)
         );
+        annotations.push(short_label);
     }
 
-    let _ = write!(
-        out,
-        "<text x=\"{}\" y=\"{}\" text-anchor=\"end\" font-family=\"{}, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
-        fmt(left + plot_w - 1.0),
-        fmt(top + 3.2),
-        escape_xml(&style.font_family),
-        fmt(font_mm * 0.8),
-        escape_xml(primary),
-        escape_xml(&annotation)
-    );
-
-    annotation
+    annotations.join(" | ")
 }
 
 #[allow(clippy::too_many_arguments)]

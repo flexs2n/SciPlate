@@ -65,6 +65,14 @@ struct GroupStatSummary {
 }
 
 #[derive(Serialize)]
+struct SeriesRegressionSummary {
+    name: String,
+    four_pl: Option<FourPlFit>,
+    michaelis_menten: Option<MichaelisMentenFit>,
+    linear_fit: Option<LinearFit>,
+}
+
+#[derive(Serialize)]
 struct GraphAnalysisResult {
     svg: String,
     summary_line: String,
@@ -75,6 +83,7 @@ struct GraphAnalysisResult {
     four_pl: Option<FourPlFit>,
     michaelis_menten: Option<MichaelisMentenFit>,
     linear_fit: Option<LinearFit>,
+    series_fits: Vec<SeriesRegressionSummary>,
 }
 
 #[derive(Serialize)]
@@ -242,12 +251,22 @@ pub fn analyze_dataset_stats(
         (None, None, None)
     };
 
+    let mut series_fits = Vec::new();
     let (four_pl, michaelis_menten, linear_fit) = if dataset.kind == DatasetKind::XyReplicates {
-        let pts = dataset.xy_points(0);
+        for (idx, group) in dataset.groups.iter().enumerate() {
+            let pts = dataset.xy_points(idx);
+            series_fits.push(SeriesRegressionSummary {
+                name: group.name.clone(),
+                four_pl: fit_4pl_dose_response(&pts).ok(),
+                michaelis_menten: fit_michaelis_menten(&pts).ok(),
+                linear_fit: fit_linear(&pts).ok(),
+            });
+        }
+        let first = series_fits.first();
         (
-            fit_4pl_dose_response(&pts).ok(),
-            fit_michaelis_menten(&pts).ok(),
-            fit_linear(&pts).ok(),
+            first.and_then(|s| s.four_pl.clone()),
+            first.and_then(|s| s.michaelis_menten.clone()),
+            first.and_then(|s| s.linear_fit.clone()),
         )
     } else {
         (None, None, None)
@@ -263,6 +282,7 @@ pub fn analyze_dataset_stats(
         four_pl,
         michaelis_menten,
         linear_fit,
+        series_fits,
     };
     to_js(&result)
 }

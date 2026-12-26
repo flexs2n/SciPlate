@@ -313,21 +313,38 @@ pub fn sample_dose_response_dataset() -> DatasetTable {
         x_label: "Agonist [nM]".to_string(),
         y_label: "Ca²⁺ Flux (% Max)".to_string(),
         x_values: vec![0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0],
-        groups: vec![DataGroup {
-            name: "WT GPCR".to_string(),
-            rows: vec![
-                vec![Some(4.2), Some(5.1), Some(3.8)],
-                vec![Some(6.0), Some(5.4), Some(6.8)],
-                vec![Some(11.5), Some(12.8), Some(10.9)],
-                vec![Some(24.1), Some(26.0), Some(23.5)],
-                vec![Some(49.2), Some(52.1), Some(48.0)],
-                vec![Some(76.4), Some(78.9), Some(75.1)],
-                vec![Some(91.2), Some(93.4), Some(90.5)],
-                vec![Some(96.8), Some(98.1), Some(97.0)],
-                vec![Some(98.5), Some(99.2), Some(97.9)],
-            ],
-            excluded: vec![vec![false; 3]; 9],
-        }],
+        groups: vec![
+            DataGroup {
+                name: "WT GPCR".to_string(),
+                rows: vec![
+                    vec![Some(4.2), Some(5.1), Some(3.8)],
+                    vec![Some(6.0), Some(5.4), Some(6.8)],
+                    vec![Some(11.5), Some(12.8), Some(10.9)],
+                    vec![Some(24.1), Some(26.0), Some(23.5)],
+                    vec![Some(49.2), Some(52.1), Some(48.0)],
+                    vec![Some(76.4), Some(78.9), Some(75.1)],
+                    vec![Some(91.2), Some(93.4), Some(90.5)],
+                    vec![Some(96.8), Some(98.1), Some(97.0)],
+                    vec![Some(98.5), Some(99.2), Some(97.9)],
+                ],
+                excluded: vec![vec![false; 3]; 9],
+            },
+            DataGroup {
+                name: "Mutant E134Q".to_string(),
+                rows: vec![
+                    vec![Some(3.1), Some(3.6), Some(2.9)],
+                    vec![Some(3.5), Some(4.0), Some(3.2)],
+                    vec![Some(4.8), Some(5.1), Some(4.5)],
+                    vec![Some(7.2), Some(8.0), Some(6.9)],
+                    vec![Some(14.5), Some(16.1), Some(13.8)],
+                    vec![Some(31.2), Some(33.4), Some(29.8)],
+                    vec![Some(57.4), Some(60.2), Some(56.1)],
+                    vec![Some(81.0), Some(83.5), Some(79.6)],
+                    vec![Some(91.8), Some(93.1), Some(90.4)],
+                ],
+                excluded: vec![vec![false; 3]; 9],
+            },
+        ],
     }
 }
 

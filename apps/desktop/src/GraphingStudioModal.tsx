@@ -403,21 +403,39 @@ export function GraphingStudioModal({
                   </div>
                 )}
 
-                {plotKind === 'dose_response_4pl' && analysis.four_pl && (
-                  <div className="border-t border-slate-800 pt-2 font-mono text-[11px] text-sky-300">
-                    4PL Fit: IC50={analysis.four_pl.ic50.toPrecision(4)} · Hill=
-                    {analysis.four_pl.hill_slope.toFixed(2)} · Bottom={analysis.four_pl.bottom.toFixed(1)} · Top=
-                    {analysis.four_pl.top.toFixed(1)} · R²={analysis.four_pl.r_squared.toFixed(4)}
-                  </div>
-                )}
+                {plotKind === 'dose_response_4pl' &&
+                  analysis.series_fits &&
+                  analysis.series_fits.some((s) => s.four_pl) && (
+                    <div className="space-y-1 border-t border-slate-800 pt-2 font-mono text-[11px] text-sky-300">
+                      {analysis.series_fits.map(
+                        (s) =>
+                          s.four_pl && (
+                            <div key={s.name}>
+                              {s.name} (4PL): IC50={s.four_pl.ic50.toPrecision(4)} · Hill=
+                              {s.four_pl.hill_slope.toFixed(2)} · Top={s.four_pl.top.toFixed(1)} · R²=
+                              {s.four_pl.r_squared.toFixed(4)}
+                            </div>
+                          )
+                      )}
+                    </div>
+                  )}
 
-                {plotKind === 'michaelis_menten' && analysis.michaelis_menten && (
-                  <div className="border-t border-slate-800 pt-2 font-mono text-[11px] text-sky-300">
-                    Michaelis-Menten: Vmax={analysis.michaelis_menten.v_max.toFixed(2)} · Km=
-                    {analysis.michaelis_menten.k_m.toFixed(2)} · R²=
-                    {analysis.michaelis_menten.r_squared.toFixed(4)}
-                  </div>
-                )}
+                {plotKind === 'michaelis_menten' &&
+                  analysis.series_fits &&
+                  analysis.series_fits.some((s) => s.michaelis_menten) && (
+                    <div className="space-y-1 border-t border-slate-800 pt-2 font-mono text-[11px] text-sky-300">
+                      {analysis.series_fits.map(
+                        (s) =>
+                          s.michaelis_menten && (
+                            <div key={s.name}>
+                              {s.name} (MM): Vmax={s.michaelis_menten.v_max.toFixed(2)} · Km=
+                              {s.michaelis_menten.k_m.toFixed(2)} · R²=
+                              {s.michaelis_menten.r_squared.toFixed(4)}
+                            </div>
+                          )
+                      )}
+                    </div>
+                  )}
               </div>
             )}
           </div>

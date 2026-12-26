@@ -259,6 +259,26 @@ export interface GraphAnalysisResult {
     intercept: number;
     r_squared: number;
   } | null;
+  series_fits?: Array<{
+    name: string;
+    four_pl: {
+      bottom: number;
+      top: number;
+      ic50: number;
+      hill_slope: number;
+      r_squared: number;
+    } | null;
+    michaelis_menten: {
+      v_max: number;
+      k_m: number;
+      r_squared: number;
+    } | null;
+    linear_fit: {
+      slope: number;
+      intercept: number;
+      r_squared: number;
+    } | null;
+  }>;
 }
 
 export interface ConnectorNode {
