@@ -152,11 +152,15 @@ export async function fetchRemoteStructure(
       ? [
           {
             format: 'cif',
-            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v4.cif`,
+            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v6.cif`,
           },
           {
             format: 'cif',
-            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v3.cif`,
+            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v4.cif`,
+          },
+          {
+            format: 'pdb',
+            url: `https://alphafold.ebi.ac.uk/files/AF-${cleaned}-F1-model_v6.pdb`,
           },
         ]
       : [

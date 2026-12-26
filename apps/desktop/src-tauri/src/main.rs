@@ -329,11 +329,15 @@ fn fetch_remote_structure(
             vec![
                 (
                     "cif",
-                    format!("https://alphafold.ebi.ac.uk/files/AF-{}-F1-model_v4.cif", id),
+                    format!("https://alphafold.ebi.ac.uk/files/AF-{}-F1-model_v6.cif", id),
                 ),
                 (
                     "cif",
-                    format!("https://alphafold.ebi.ac.uk/files/AF-{}-F1-model_v3.cif", id),
+                    format!("https://alphafold.ebi.ac.uk/files/AF-{}-F1-model_v4.cif", id),
+                ),
+                (
+                    "pdb",
+                    format!("https://alphafold.ebi.ac.uk/files/AF-{}-F1-model_v6.pdb", id),
                 ),
             ],
         )
