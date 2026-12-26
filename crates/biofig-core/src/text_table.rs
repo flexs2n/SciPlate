@@ -98,20 +98,129 @@ pub struct RichTextNode {
     pub spans: Vec<TextSpan>,
 }
 
+pub fn proportional_glyph_em(ch: char) -> f64 {
+    match ch {
+        ' ' => 0.28,
+        'i' | 'l' | 'I' | '!' | '|' | '.' | ',' | ':' | ';' | '\'' => 0.26,
+        'j' | 'f' | 'r' | 't' | '(' | ')' | '[' | ']' | '/' | '\\' | '-' => 0.36,
+        'm' | 'w' | 'M' | 'W' | 'Ω' | 'Δ' => 0.84,
+        'A'..='Z' => 0.66,
+        '0'..='9' => 0.56,
+        _ => 0.54,
+    }
+}
+
+pub fn measure_text_mm(text: &str, font_mm: f64, bold: bool, script: ScriptPosition) -> f64 {
+    let scale = match script {
+        ScriptPosition::Normal => 1.0,
+        ScriptPosition::Superscript | ScriptPosition::Subscript => 0.72,
+    } * if bold { 1.05 } else { 1.0 };
+    text.chars().map(proportional_glyph_em).sum::<f64>() * font_mm * scale
+}
+
 impl RichTextNode {
+    pub fn layout_wrapped_lines(&self) -> Vec<Vec<TextSpan>> {
+        let font_mm = self.font_size_pt * MM_PER_PT;
+        let max_w = self.max_width_mm.filter(|&w| w > 1.0);
+        let mut lines: Vec<Vec<TextSpan>> = vec![Vec::new()];
+        let mut current_w = 0.0_f64;
+
+        for span in &self.spans {
+            let mut segments = span.text.split('\n').peekable();
+            while let Some(seg) = segments.next() {
+                if !seg.is_empty() {
+                    if let Some(limit) = max_w {
+                        for token in split_preserving_spaces(seg) {
+                            let tok_w = measure_text_mm(token, font_mm, span.bold, span.script);
+                            if current_w > 0.0 && current_w + tok_w > limit && !token.trim().is_empty() {
+                                lines.push(Vec::new());
+                                current_w = 0.0;
+                            }
+                            let trimmed = if current_w == 0.0 {
+                                token.trim_start()
+                            } else {
+                                token
+                            };
+                            if !trimmed.is_empty() {
+                                let w = measure_text_mm(trimmed, font_mm, span.bold, span.script);
+                                push_span_chunk(lines.last_mut().unwrap(), span, trimmed);
+                                current_w += w;
+                            }
+                        }
+                    } else {
+                        let w = measure_text_mm(seg, font_mm, span.bold, span.script);
+                        push_span_chunk(lines.last_mut().unwrap(), span, seg);
+                        current_w += w;
+                    }
+                }
+                if segments.peek().is_some() {
+                    lines.push(Vec::new());
+                    current_w = 0.0;
+                }
+            }
+        }
+
+        if lines.is_empty() {
+            lines.push(Vec::new());
+        }
+        lines
+    }
+
     pub fn bounding_box(&self) -> RectMm {
-        let char_count: usize = self.spans.iter().map(|s| s.text.chars().count()).sum();
         let glyph_h = self.font_size_pt * MM_PER_PT;
-        let approx_w = (char_count as f64 * glyph_h * 0.56).max(6.0);
-        let width = self.max_width_mm.map(|m| approx_w.min(m)).unwrap_or(approx_w);
-        let lines = (approx_w / width).ceil().max(1.0);
-        let height = lines * glyph_h * self.line_height.max(1.1);
+        let lines = self.layout_wrapped_lines();
+        let max_line_w = lines
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|s| measure_text_mm(&s.text, glyph_h, s.bold, s.script))
+                    .sum::<f64>()
+            })
+            .fold(6.0_f64, f64::max);
+        let width = self.max_width_mm.map(|m| max_line_w.min(m)).unwrap_or(max_line_w);
+        let height = lines.len().max(1) as f64 * glyph_h * self.line_height.max(1.1);
         RectMm::new(self.position.x, self.position.y, width, height)
     }
 
     pub fn plain_text(&self) -> String {
         self.spans.iter().map(|s| s.text.as_str()).collect()
     }
+}
+
+fn split_preserving_spaces(input: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        let is_ws = bytes[i].is_ascii_whitespace();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() == is_ws {
+            i += 1;
+        }
+        out.push(&input[start..i]);
+    }
+    out
+}
+
+fn push_span_chunk(line: &mut Vec<TextSpan>, template: &TextSpan, text: &str) {
+    if let Some(last) = line.last_mut()
+        && last.bold == template.bold
+        && last.italic == template.italic
+        && last.script == template.script
+        && last.color == template.color
+        && last.hyperlink == template.hyperlink
+    {
+        last.text.push_str(text);
+        return;
+    }
+    line.push(TextSpan {
+        text: text.to_string(),
+        bold: template.bold,
+        italic: template.italic,
+        script: template.script,
+        color: template.color.clone(),
+        hyperlink: template.hyperlink.clone(),
+    });
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,18 +249,24 @@ impl CurvedTextNode {
             return Vec::new();
         }
 
-        let glyph_advance = self.font_size_pt * MM_PER_PT * 0.58 + self.letter_spacing_mm;
-        let chars: Vec<char> = self.text.chars().collect();
-        let total_text_len = chars.len() as f64 * glyph_advance;
+        let font_mm = self.font_size_pt * MM_PER_PT;
+        let glyphs: Vec<(char, f64)> = self
+            .text
+            .chars()
+            .map(|ch| (ch, proportional_glyph_em(ch) * font_mm + self.letter_spacing_mm))
+            .collect();
+        let total_text_len: f64 = glyphs.iter().map(|(_, adv)| *adv).sum();
         let start_s = ((total - total_text_len) * 0.5).max(0.0);
 
-        let mut placed = Vec::with_capacity(chars.len());
-        for (idx, ch) in chars.into_iter().enumerate() {
-            let s = start_s + (idx as f64 + 0.5) * glyph_advance;
-            if s > total {
+        let mut placed = Vec::with_capacity(glyphs.len());
+        let mut cursor = start_s;
+        for (ch, adv) in glyphs {
+            let center_s = cursor + 0.5 * adv;
+            cursor += adv;
+            if center_s > total {
                 break;
             }
-            if let Some(sample) = index.sample_at(s) {
+            if let Some(sample) = index.sample_at(center_s) {
                 placed.push(PlacedGlyph {
                     ch,
                     position: sample.position,

@@ -971,8 +971,10 @@ function drawArrowhead(
 
 function drawRichText(ctx: CanvasRenderingContext2D, txt: RichTextNode): void {
   const fontMm = txt.font_size_pt * MM_PER_PT;
+  const lineStep = fontMm * Math.max(1.1, txt.line_height);
+  const maxWidth = txt.max_width_mm && txt.max_width_mm > 1 ? txt.max_width_mm : null;
   let cursorX = txt.position.x;
-  const baseY = txt.position.y + fontMm;
+  let baseY = txt.position.y + fontMm;
 
   ctx.save();
   ctx.textAlign = 'left';
@@ -988,8 +990,33 @@ function drawRichText(ctx: CanvasRenderingContext2D, txt: RichTextNode): void {
     const style = span.italic ? 'italic' : 'normal';
     ctx.font = `${style} ${weight} ${size}px "${txt.font_family}", sans-serif`;
     ctx.fillStyle = span.color ?? txt.default_color;
-    ctx.fillText(span.text, cursorX, baseY + dy);
-    cursorX += ctx.measureText(span.text).width;
+
+    const segments = span.text.split('\n');
+    for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+      if (sIdx > 0) {
+        cursorX = txt.position.x;
+        baseY += lineStep;
+      }
+      const seg = segments[sIdx];
+      if (!maxWidth) {
+        ctx.fillText(seg, cursorX, baseY + dy);
+        cursorX += ctx.measureText(seg).width;
+        continue;
+      }
+      const tokens = seg.match(/\S+|\s+/g) ?? [];
+      for (const tok of tokens) {
+        const w = ctx.measureText(tok).width;
+        if (cursorX > txt.position.x && cursorX - txt.position.x + w > maxWidth && tok.trim().length > 0) {
+          cursorX = txt.position.x;
+          baseY += lineStep;
+        }
+        const drawTok = cursorX === txt.position.x ? tok.trimStart() : tok;
+        if (drawTok.length > 0) {
+          ctx.fillText(drawTok, cursorX, baseY + dy);
+          cursorX += ctx.measureText(drawTok).width;
+        }
+      }
+    }
   }
   ctx.restore();
 }

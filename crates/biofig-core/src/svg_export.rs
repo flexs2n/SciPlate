@@ -760,6 +760,7 @@ fn emit_arrowhead(
 
 fn emit_rich_text(out: &mut String, txt: &RichTextNode) {
     let font_mm = txt.font_size_pt * MM_PER_PT;
+    let line_step_mm = font_mm * txt.line_height.max(1.1);
     let anchor = match txt.align {
         TextAlign::Left => "start",
         TextAlign::Center => "middle",
@@ -776,44 +777,55 @@ fn emit_rich_text(out: &mut String, txt: &RichTextNode) {
         fmt(font_mm),
         escape_xml(&txt.default_color)
     );
-    for span in &txt.spans {
-        let mut attrs = String::new();
-        if span.bold {
-            attrs.push_str(" font-weight=\"700\"");
-        }
-        if span.italic {
-            attrs.push_str(" font-style=\"italic\"");
-        }
-        if let Some(color) = &span.color {
-            let _ = write!(attrs, " fill=\"{}\"", escape_xml(color));
-        }
-        match span.script {
-            ScriptPosition::Normal => {}
-            ScriptPosition::Superscript => {
+    let wrapped_lines = txt.layout_wrapped_lines();
+    for (line_idx, line_spans) in wrapped_lines.iter().enumerate() {
+        for (span_idx, span) in line_spans.iter().enumerate() {
+            let mut attrs = String::new();
+            if line_idx > 0 && span_idx == 0 {
                 let _ = write!(
                     attrs,
-                    " baseline-shift=\"super\" font-size=\"{}\"",
-                    fmt(font_mm * 0.72)
+                    " x=\"{}\" dy=\"{}\"",
+                    fmt(txt.position.x),
+                    fmt(line_step_mm)
                 );
             }
-            ScriptPosition::Subscript => {
+            if span.bold {
+                attrs.push_str(" font-weight=\"700\"");
+            }
+            if span.italic {
+                attrs.push_str(" font-style=\"italic\"");
+            }
+            if let Some(color) = &span.color {
+                let _ = write!(attrs, " fill=\"{}\"", escape_xml(color));
+            }
+            match span.script {
+                ScriptPosition::Normal => {}
+                ScriptPosition::Superscript => {
+                    let _ = write!(
+                        attrs,
+                        " baseline-shift=\"super\" font-size=\"{}\"",
+                        fmt(font_mm * 0.72)
+                    );
+                }
+                ScriptPosition::Subscript => {
+                    let _ = write!(
+                        attrs,
+                        " baseline-shift=\"sub\" font-size=\"{}\"",
+                        fmt(font_mm * 0.72)
+                    );
+                }
+            }
+            if let Some(href) = &span.hyperlink {
                 let _ = write!(
+                    out,
+                    "<a href=\"{}\"><tspan{}>{}</tspan></a>",
+                    escape_xml(href),
                     attrs,
-                    " baseline-shift=\"sub\" font-size=\"{}\"",
-                    fmt(font_mm * 0.72)
+                    escape_xml(&span.text)
                 );
+            } else {
+                let _ = write!(out, "<tspan{}>{}</tspan>", attrs, escape_xml(&span.text));
             }
-        }
-        if let Some(href) = &span.hyperlink {
-            let _ = write!(
-                out,
-                "<a href=\"{}\"><tspan{}>{}</tspan></a>",
-                escape_xml(href),
-                attrs,
-                escape_xml(&span.text)
-            );
-        } else {
-            let _ = write!(out, "<tspan{}>{}</tspan>", attrs, escape_xml(&span.text));
         }
     }
     out.push_str("</text>");

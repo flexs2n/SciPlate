@@ -64,7 +64,7 @@ pub use templates::{
 };
 pub use text_table::{
     CurvedTextNode, PlacedGlyph, RichTextNode, SCIENTIFIC_SYMBOLS, ScriptPosition, TableCell,
-    TableNode, TextAlign, TextSpan,
+    TableNode, TextAlign, TextSpan, measure_text_mm, proportional_glyph_em,
 };
 pub use units::{JournalPreset, JournalSpec, MM_PER_PT, PX_PER_MM, PointMm, RectMm, Vec2Mm, round_mm};
 
@@ -499,5 +499,63 @@ mod tests {
         let b1 = session.document.find_node("kinase_box").unwrap().bounding_box().unwrap();
         let b2 = session.document.find_node(&dup_id).unwrap().bounding_box().unwrap();
         assert!((b1.x - b2.x).abs() < 1e-6);
+    }
+
+    #[test]
+    fn wraps_rich_text_lines_in_svg_and_uses_proportional_curved_text_metrics() {
+        let mut doc = BiofigDocument::new("Wrap Test", JournalPreset::NatureSingleCol);
+        let rich = RichTextNode {
+            id: "wrapped_para".to_string(),
+            position: PointMm::new(10.0, 10.0),
+            font_family: "Liberation Sans".to_string(),
+            font_size_pt: 8.0,
+            line_height: 1.25,
+            default_color: "#0F172A".to_string(),
+            align: TextAlign::Left,
+            max_width_mm: Some(26.0),
+            spans: vec![
+                TextSpan::bold("Receptor "),
+                TextSpan::plain("activation induces downstream Ca"),
+                TextSpan::superscript("2+"),
+                TextSpan::plain(" influx across the bilayer."),
+            ],
+        };
+        assert!(rich.layout_wrapped_lines().len() >= 3);
+        doc.add_node("board_1", SceneNode::RichText(rich));
+        let svg = render_document_to_svg(&doc, None);
+        assert!(svg.contains("dy=\""));
+
+        let line_path = BezierPath {
+            segments: vec![CubicSegment::new(
+                PointMm::new(0.0, 20.0),
+                PointMm::new(30.0, 20.0),
+                PointMm::new(60.0, 20.0),
+                PointMm::new(90.0, 20.0),
+            )],
+            closed: false,
+        };
+        let narrow = CurvedTextNode {
+            id: "c_narrow".to_string(),
+            path: line_path.clone(),
+            text: "iiiiii".to_string(),
+            font_family: "Liberation Sans".to_string(),
+            font_size_pt: 10.0,
+            color: "#1D3557".to_string(),
+            letter_spacing_mm: 0.0,
+        };
+        let wide = CurvedTextNode {
+            id: "c_wide".to_string(),
+            path: line_path,
+            text: "MMMMMM".to_string(),
+            font_family: "Liberation Sans".to_string(),
+            font_size_pt: 10.0,
+            color: "#1D3557".to_string(),
+            letter_spacing_mm: 0.0,
+        };
+        let g_narrow = narrow.layout_glyphs();
+        let g_wide = wide.layout_glyphs();
+        let span_narrow = g_narrow.last().unwrap().position.x - g_narrow.first().unwrap().position.x;
+        let span_wide = g_wide.last().unwrap().position.x - g_wide.first().unwrap().position.x;
+        assert!(span_narrow < span_wide * 0.45);
     }
 }
