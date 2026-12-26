@@ -386,7 +386,7 @@ export function GraphingStudioModal({
                           key={idx}
                           className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-300"
                         >
-                          {pair.group_a} vs {pair.group_b}: p={pair.p_adjusted.toExponential(2)} ({pair.stars})
+                          {pair.label_a} vs {pair.label_b}: p={pair.p_value.toExponential(2)} ({pair.stars})
                         </span>
                       ))}
                     </div>

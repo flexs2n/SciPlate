@@ -231,11 +231,14 @@ export interface GraphAnalysisResult {
     p_value: number;
     stars: string;
     post_hoc: Array<{
-      group_a: string;
-      group_b: string;
+      group_a: number;
+      group_b: number;
+      label_a: string;
+      label_b: string;
       mean_diff: number;
-      p_adjusted: number;
+      p_value: number;
       stars: string;
+      method: string;
     }>;
   } | null;
   four_pl: {

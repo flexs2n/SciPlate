@@ -27,6 +27,12 @@ use biofig_stats::{
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
+fn to_js<T: Serialize + ?Sized>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true))
+        .map_err(|err| JsValue::from_str(&err.to_string()))
+}
+
 #[derive(Deserialize)]
 struct Mol3dUpsertParams {
     id: String,
@@ -98,25 +104,22 @@ pub fn journal_presets() -> Result<JsValue, JsValue> {
         .iter()
         .map(|p| p.spec())
         .collect();
-    serde_wasm_bindgen::to_value(&specs).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&specs)
 }
 
 #[wasm_bindgen]
 pub fn scientific_symbols() -> Result<JsValue, JsValue> {
-    serde_wasm_bindgen::to_value(&SCIENTIFIC_SYMBOLS)
-        .map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&SCIENTIFIC_SYMBOLS)
 }
 
 #[wasm_bindgen]
 pub fn list_templates() -> Result<JsValue, JsValue> {
-    serde_wasm_bindgen::to_value(&list_pathway_templates())
-        .map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&list_pathway_templates())
 }
 
 #[wasm_bindgen]
 pub fn list_brand_kits() -> Result<JsValue, JsValue> {
-    serde_wasm_bindgen::to_value(&builtin_brand_kits())
-        .map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&builtin_brand_kits())
 }
 
 #[wasm_bindgen]
@@ -139,7 +142,7 @@ pub fn fit_freehand_path(
         .map_err(|err| JsValue::from_str(&err.to_string()))?;
     let path = fit_freehand_bezier(&pts, tolerance_mm, allow_close)
         .ok_or_else(|| JsValue::from_str("at least 2 distinct points required"))?;
-    serde_wasm_bindgen::to_value(&path).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&path)
 }
 
 #[wasm_bindgen]
@@ -149,31 +152,31 @@ pub fn sample_graph_datasets() -> Result<JsValue, JsValue> {
         sample_anova_groups_dataset(),
         sample_michaelis_menten_dataset(),
     ];
-    serde_wasm_bindgen::to_value(&list).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&list)
 }
 
 #[wasm_bindgen]
 pub fn parse_graph_csv(id: &str, title: &str, raw_csv: &str) -> Result<JsValue, JsValue> {
     let ds = parse_csv(id, title, raw_csv).map_err(|err| JsValue::from_str(&err.to_string()))?;
-    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&ds)
 }
 
 #[wasm_bindgen]
 pub fn parse_graph_pzfx(id: &str, raw_xml: &str) -> Result<JsValue, JsValue> {
     let ds = parse_pzfx(id, raw_xml).map_err(|err| JsValue::from_str(&err.to_string()))?;
-    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&ds)
 }
 
 #[wasm_bindgen]
 pub fn parse_graph_xlsx(id: &str, title: &str, bytes: &[u8]) -> Result<JsValue, JsValue> {
     let ds = parse_xlsx_bytes(id, title, bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
-    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&ds)
 }
 
 #[wasm_bindgen]
 pub fn parse_graph_prism(id: &str, bytes: &[u8]) -> Result<JsValue, JsValue> {
     let ds = parse_prism_zip_bytes(id, bytes).map_err(|err| JsValue::from_str(&err.to_string()))?;
-    serde_wasm_bindgen::to_value(&ds).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&ds)
 }
 
 #[wasm_bindgen]
@@ -261,7 +264,7 @@ pub fn analyze_dataset_stats(
         michaelis_menten,
         linear_fit,
     };
-    serde_wasm_bindgen::to_value(&result).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&result)
 }
 
 #[wasm_bindgen]
@@ -303,11 +306,10 @@ pub fn flag_dataset_outliers(dataset_js: JsValue, method: &str) -> Result<JsValu
         }
     }
 
-    serde_wasm_bindgen::to_value(&FlaggedOutliersResult {
+    to_js(&FlaggedOutliersResult {
         dataset,
         flagged_count,
     })
-    .map_err(|err| JsValue::from_str(&err.to_string()))
 }
 
 fn parse_plot_kind(raw: &str) -> PlotKind {
@@ -325,8 +327,7 @@ pub fn rotate_mol3d_quaternion(quat_js: JsValue, dx_rad: f64, dy_rad: f64) -> Re
     let arr: [f64; 4] = serde_wasm_bindgen::from_value(quat_js)
         .map_err(|err| JsValue::from_str(&err.to_string()))?;
     let next = Quat::from_array(arr).apply_trackball_drag(dx_rad, dy_rad);
-    serde_wasm_bindgen::to_value(&next.to_array())
-        .map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&next.to_array())
 }
 
 #[wasm_bindgen]
@@ -361,7 +362,7 @@ pub fn normalize_svg_to_palette(
     };
     let normalized = normalize_svg(raw_svg, &options)
         .map_err(|err| JsValue::from_str(&err.to_string()))?;
-    serde_wasm_bindgen::to_value(&normalized).map_err(|err| JsValue::from_str(&err.to_string()))
+    to_js(&normalized)
 }
 
 #[wasm_bindgen]
@@ -422,12 +423,12 @@ impl WasmBilayerEngine {
     }
 
     pub fn get_scene_state(&self) -> Result<JsValue, JsValue> {
-        serde_wasm_bindgen::to_value(&self.scene).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&self.scene)
     }
 
     pub fn build_render_pack(&self) -> Result<JsValue, JsValue> {
         let pack = self.scene.pack_render_frame();
-        serde_wasm_bindgen::to_value(&pack).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&pack)
     }
 }
 
@@ -644,12 +645,11 @@ impl WasmBiofigEditor {
                     .map(|l| l.compute_section_rects(board.width_mm, board.height_mm))
             })
             .unwrap_or_default();
-        serde_wasm_bindgen::to_value(&rects).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&rects)
     }
 
     pub fn get_document(&self) -> Result<JsValue, JsValue> {
-        serde_wasm_bindgen::to_value(&self.session.document)
-            .map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&self.session.document)
     }
 
     pub fn execute_command(&mut self, cmd_js: JsValue) -> Result<bool, JsValue> {
@@ -712,7 +712,7 @@ impl WasmBiofigEditor {
 
     pub fn select_all_same_icon(&self, asset_ref: &str) -> Result<JsValue, JsValue> {
         let ids = self.session.select_all_same_icon(asset_ref);
-        serde_wasm_bindgen::to_value(&ids).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&ids)
     }
 
     pub fn translate_nodes_live(
@@ -855,7 +855,7 @@ impl WasmBiofigEditor {
 
     pub fn run_preflight(&self) -> Result<JsValue, JsValue> {
         let report = run_preflight(&self.session.document);
-        serde_wasm_bindgen::to_value(&report).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&report)
     }
 
     pub fn build_canvas_frame(&self) -> Result<JsValue, JsValue> {
@@ -945,7 +945,7 @@ impl WasmBiofigEditor {
             curved_glyphs,
             bounds,
         };
-        serde_wasm_bindgen::to_value(&frame).map_err(|err| JsValue::from_str(&err.to_string()))
+        to_js(&frame)
     }
 }
 
