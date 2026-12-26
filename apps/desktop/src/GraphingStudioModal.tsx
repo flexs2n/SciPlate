@@ -378,7 +378,7 @@ export function GraphingStudioModal({
                 {analysis.anova && analysis.anova.post_hoc.length > 0 && (
                   <div className="space-y-1 border-t border-slate-800 pt-2">
                     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Tukey-Sidak Post-Hoc
+                      {analysis.anova.post_hoc[0].method} Post-Hoc
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {analysis.anova.post_hoc.map((pair, idx) => (

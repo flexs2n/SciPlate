@@ -1,7 +1,41 @@
+use std::f64::consts::{PI, SQRT_2};
+
 use serde::{Deserialize, Serialize};
 use statrs::distribution::{ContinuousCDF, FisherSnedecor, Normal, StudentsT};
+use statrs::function::erf::erfc;
+use statrs::function::gamma::ln_gamma;
 
 use crate::error::StatsError;
+
+const GL16_HALF_NODES: [f64; 8] = [
+    0.09501250983763744,
+    0.2816035507792589,
+    0.45801677765722737,
+    0.6178762444026438,
+    0.755404408355003,
+    0.8656312023878318,
+    0.9445750230732326,
+    0.9894009349916499,
+];
+
+const GL16_HALF_WEIGHTS: [f64; 8] = [
+    0.1894506104550685,
+    0.18260341504492358,
+    0.16915651939500254,
+    0.14959598881657674,
+    0.12462897125553388,
+    0.09515851168249279,
+    0.062253523938647894,
+    0.027152459411754096,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PostHocMethod {
+    TukeyHsd,
+    Dunnett { control_index: usize },
+    Sidak,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DescriptiveSummary {
@@ -342,6 +376,18 @@ pub fn one_way_anova(
     groups: &[Vec<f64>],
     dunnett_control_idx: Option<usize>,
 ) -> Result<OneWayAnovaResult, StatsError> {
+    let method = match dunnett_control_idx {
+        Some(control_index) => PostHocMethod::Dunnett { control_index },
+        None => PostHocMethod::TukeyHsd,
+    };
+    one_way_anova_with_method(labels, groups, method)
+}
+
+pub fn one_way_anova_with_method(
+    labels: &[String],
+    groups: &[Vec<f64>],
+    method: PostHocMethod,
+) -> Result<OneWayAnovaResult, StatsError> {
     let k = groups.len();
     if k < 2 {
         return Err(StatsError::InsufficientData(
@@ -380,52 +426,88 @@ pub fn one_way_anova(
         .map_err(|e| StatsError::InsufficientData(e.to_string()))?;
     let p_value = (1.0 - f_dist.cdf(f_stat)).clamp(0.0, 1.0);
 
-    let t_dist = StudentsT::new(0.0, 1.0, df_within)
-        .map_err(|e| StatsError::InsufficientData(e.to_string()))?;
     let mut post_hoc = Vec::new();
 
-    if let Some(ctrl) = dunnett_control_idx {
-        let num_comparisons = (k - 1) as f64;
-        for j in 0..k {
-            if j == ctrl {
-                continue;
-            }
-            let diff = means[j] - means[ctrl];
-            let se = (ms_within * (1.0 / groups[j].len() as f64 + 1.0 / groups[ctrl].len() as f64))
-                .sqrt();
-            let raw_p = (2.0 * (1.0 - t_dist.cdf((diff / se).abs()))).clamp(0.0, 1.0);
-            let adj_p = (1.0 - (1.0 - raw_p).powf(num_comparisons)).clamp(0.0, 1.0);
-            post_hoc.push(PostHocPair {
-                group_a: ctrl,
-                group_b: j,
-                label_a: labels.get(ctrl).cloned().unwrap_or_default(),
-                label_b: labels.get(j).cloned().unwrap_or_default(),
-                mean_diff: diff,
-                p_value: adj_p,
-                stars: p_value_stars(adj_p).to_string(),
-                method: "Dunnett".to_string(),
-            });
-        }
-    } else {
-        let num_pairs = (k * (k - 1) / 2) as f64;
-        for i in 0..k {
-            for j in (i + 1)..k {
-                let diff = means[j] - means[i];
-                let se = (ms_within
-                    * (1.0 / groups[i].len() as f64 + 1.0 / groups[j].len() as f64))
-                    .sqrt();
-                let raw_p = (2.0 * (1.0 - t_dist.cdf((diff / se).abs()))).clamp(0.0, 1.0);
-                let adj_p = (1.0 - (1.0 - raw_p).powf(num_pairs)).clamp(0.0, 1.0);
+    match method {
+        PostHocMethod::Dunnett { control_index } => {
+            let ctrl = control_index.min(k - 1);
+            let n_ctrl = groups[ctrl].len() as f64;
+            let lambdas: Vec<f64> = (0..k)
+                .filter(|&j| j != ctrl)
+                .map(|j| {
+                    let nj = groups[j].len() as f64;
+                    (nj / (nj + n_ctrl)).sqrt()
+                })
+                .collect();
+
+            for j in 0..k {
+                if j == ctrl {
+                    continue;
+                }
+                let diff = means[j] - means[ctrl];
+                let se = (ms_within * (1.0 / groups[j].len() as f64 + 1.0 / n_ctrl)).sqrt();
+                let d_stat = (diff / se).abs();
+                let adj_p =
+                    (1.0 - dunnett_two_sided_cdf(d_stat, &lambdas, df_within)).clamp(0.0, 1.0);
                 post_hoc.push(PostHocPair {
-                    group_a: i,
+                    group_a: ctrl,
                     group_b: j,
-                    label_a: labels.get(i).cloned().unwrap_or_default(),
+                    label_a: labels.get(ctrl).cloned().unwrap_or_default(),
                     label_b: labels.get(j).cloned().unwrap_or_default(),
                     mean_diff: diff,
                     p_value: adj_p,
                     stars: p_value_stars(adj_p).to_string(),
-                    method: "Tukey-Sidak".to_string(),
+                    method: "Dunnett".to_string(),
                 });
+            }
+        }
+        PostHocMethod::TukeyHsd => {
+            for i in 0..k {
+                for j in (i + 1)..k {
+                    let diff = means[j] - means[i];
+                    let se = (0.5
+                        * ms_within
+                        * (1.0 / groups[i].len() as f64 + 1.0 / groups[j].len() as f64))
+                        .sqrt();
+                    let q_stat = (diff / se).abs();
+                    let adj_p =
+                        (1.0 - studentized_range_cdf(q_stat, k, df_within)).clamp(0.0, 1.0);
+                    post_hoc.push(PostHocPair {
+                        group_a: i,
+                        group_b: j,
+                        label_a: labels.get(i).cloned().unwrap_or_default(),
+                        label_b: labels.get(j).cloned().unwrap_or_default(),
+                        mean_diff: diff,
+                        p_value: adj_p,
+                        stars: p_value_stars(adj_p).to_string(),
+                        method: "Tukey HSD".to_string(),
+                    });
+                }
+            }
+        }
+        PostHocMethod::Sidak => {
+            let t_dist = StudentsT::new(0.0, 1.0, df_within)
+                .map_err(|e| StatsError::InsufficientData(e.to_string()))?;
+            let num_pairs = (k * (k - 1) / 2) as f64;
+            for i in 0..k {
+                for j in (i + 1)..k {
+                    let diff = means[j] - means[i];
+                    let se = (ms_within
+                        * (1.0 / groups[i].len() as f64 + 1.0 / groups[j].len() as f64))
+                        .sqrt();
+                    let raw_p = (2.0 * (1.0 - t_dist.cdf((diff / se).abs()))).clamp(0.0, 1.0);
+                    let adj_p = (1.0 - (1.0 - raw_p).powf(num_pairs)).clamp(0.0, 1.0);
+                    post_hoc.push(PostHocPair {
+                        group_a: i,
+                        group_b: j,
+                        label_a: labels.get(i).cloned().unwrap_or_default(),
+                        label_b: labels.get(j).cloned().unwrap_or_default(),
+                        mean_diff: diff,
+                        p_value: adj_p,
+                        stars: p_value_stars(adj_p).to_string(),
+                        method: "Šidák".to_string(),
+                    });
+                }
             }
         }
     }
@@ -438,6 +520,107 @@ pub fn one_way_anova(
         stars: p_value_stars(p_value).to_string(),
         post_hoc,
     })
+}
+
+pub fn studentized_range_cdf(q: f64, k: usize, df: f64) -> f64 {
+    if q <= 0.0 || k < 2 || df <= 0.0 {
+        return 0.0;
+    }
+    let normal_range_cdf = |w: f64| -> f64 {
+        let kf = k as f64;
+        let z_lo = -8.0 - 0.5 * w.min(12.0);
+        let z_hi = 8.0;
+        let integral = integrate_composite_gl16(z_lo, z_hi, 4, |z| {
+            let diff = (std_normal_cdf(z + w) - std_normal_cdf(z)).clamp(0.0, 1.0);
+            std_normal_pdf(z) * diff.powi((k - 1) as i32)
+        });
+        (kf * integral).clamp(0.0, 1.0)
+    };
+
+    if df > 5000.0 {
+        return normal_range_cdf(q);
+    }
+
+    integrate_over_chi_scale(df, |s| normal_range_cdf(q * s)).clamp(0.0, 1.0)
+}
+
+pub fn dunnett_two_sided_cdf(d: f64, lambdas: &[f64], df: f64) -> f64 {
+    if d <= 0.0 || lambdas.is_empty() || df <= 0.0 {
+        return 0.0;
+    }
+    let inner = |ds: f64| -> f64 {
+        integrate_composite_gl16(-8.5, 8.5, 4, |z| {
+            let mut prod = 1.0;
+            for &lam in lambdas {
+                let denom = (1.0 - lam * lam).max(1e-12).sqrt();
+                let hi = (lam * z + ds) / denom;
+                let lo = (lam * z - ds) / denom;
+                prod *= (std_normal_cdf(hi) - std_normal_cdf(lo)).clamp(0.0, 1.0);
+            }
+            std_normal_pdf(z) * prod
+        })
+        .clamp(0.0, 1.0)
+    };
+
+    if df > 5000.0 {
+        return inner(d);
+    }
+
+    integrate_over_chi_scale(df, |s| inner(d * s)).clamp(0.0, 1.0)
+}
+
+fn integrate_over_chi_scale<F: Fn(f64) -> f64>(df: f64, f: F) -> f64 {
+    let half_df = 0.5 * df;
+    let log_norm = 2.0_f64.ln() + half_df * half_df.ln() - ln_gamma(half_df);
+    let sd_s = (0.5 / df).sqrt();
+    let s_min = if df <= 25.0 {
+        1e-6
+    } else {
+        (1.0 - 7.5 * sd_s).max(1e-6)
+    };
+    let s_max = if df <= 4.0 {
+        1.0 + 14.0 / df.sqrt()
+    } else if df <= 25.0 {
+        1.0 + 10.0 / df.sqrt()
+    } else {
+        1.0 + 8.5 * sd_s
+    };
+
+    integrate_composite_gl16(s_min, s_max, 5, |s| {
+        let log_pdf = log_norm + (df - 1.0) * s.ln() - half_df * s * s;
+        if log_pdf < -700.0 {
+            0.0
+        } else {
+            log_pdf.exp() * f(s)
+        }
+    })
+}
+
+fn integrate_composite_gl16<F: Fn(f64) -> f64>(a: f64, b: f64, panels: usize, f: F) -> f64 {
+    let n = panels.max(1);
+    let step = (b - a) / n as f64;
+    let mut total = 0.0;
+    for p in 0..n {
+        let lo = a + p as f64 * step;
+        let hi = lo + step;
+        let mid = 0.5 * (lo + hi);
+        let half = 0.5 * (hi - lo);
+        let mut sum = 0.0;
+        for (&node, &weight) in GL16_HALF_NODES.iter().zip(&GL16_HALF_WEIGHTS) {
+            let offset = half * node;
+            sum += weight * (f(mid - offset) + f(mid + offset));
+        }
+        total += half * sum;
+    }
+    total
+}
+
+fn std_normal_pdf(z: f64) -> f64 {
+    (-0.5 * z * z).exp() / (2.0 * PI).sqrt()
+}
+
+fn std_normal_cdf(z: f64) -> f64 {
+    0.5 * erfc(-z / SQRT_2)
 }
 
 pub fn two_way_anova(cells: &[Vec<Vec<f64>>]) -> Result<TwoWayAnovaResult, StatsError> {

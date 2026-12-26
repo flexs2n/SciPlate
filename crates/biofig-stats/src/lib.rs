@@ -11,9 +11,10 @@ pub use dataset::{
 };
 pub use error::StatsError;
 pub use hypothesis::{
-    DescriptiveSummary, MannWhitneyResult, OneWayAnovaResult, OutlierFlag, PostHocPair,
-    TTestResult, TwoWayAnovaResult, detect_outliers_grubbs, detect_outliers_rout, mann_whitney_u,
-    one_way_anova, p_value_stars, paired_t_test, summarize_values, two_way_anova, unpaired_t_test,
+    DescriptiveSummary, MannWhitneyResult, OneWayAnovaResult, OutlierFlag, PostHocMethod,
+    PostHocPair, TTestResult, TwoWayAnovaResult, detect_outliers_grubbs, detect_outliers_rout,
+    dunnett_two_sided_cdf, mann_whitney_u, one_way_anova, one_way_anova_with_method, p_value_stars,
+    paired_t_test, studentized_range_cdf, summarize_values, two_way_anova, unpaired_t_test,
 };
 pub use plot_svg::{ErrorBarMode, PlotKind, PlotStyle, RenderedPlot, render_plot_svg};
 pub use regression::{
@@ -59,6 +60,11 @@ mod tests {
 
         let dunnett = one_way_anova(&labels, &groups, Some(0)).unwrap();
         assert_eq!(dunnett.post_hoc.len(), 2);
+        assert_eq!(dunnett.post_hoc[0].method, "Dunnett");
+
+        let sidak = one_way_anova_with_method(&labels, &groups, PostHocMethod::Sidak).unwrap();
+        assert_eq!(sidak.post_hoc[0].method, "Šidák");
+        assert_eq!(res.post_hoc[0].method, "Tukey HSD");
 
         let two_way = two_way_anova(&[
             vec![vec![10.0, 11.0, 12.0], vec![20.0, 21.0, 22.0]],
@@ -68,6 +74,57 @@ mod tests {
         assert!(two_way.p_factor_a < 0.001);
         assert!(two_way.p_factor_b < 0.0001);
         assert!(two_way.f_interaction < 1e-6);
+    }
+
+    #[test]
+    fn validates_exact_tukey_hsd_and_dunnett_against_r_golden_values() {
+        use statrs::distribution::{ContinuousCDF, StudentsT};
+
+        let t10 = StudentsT::new(0.0, 1.0, 10.0).unwrap();
+        let q_k2 = 3.15;
+        let expected_p_k2 = 2.0 * (1.0 - t10.cdf(q_k2 / std::f64::consts::SQRT_2));
+        let got_p_k2 = 1.0 - studentized_range_cdf(q_k2, 2, 10.0);
+        assert!((got_p_k2 - expected_p_k2).abs() < 1e-4);
+
+        let p_tukey_3_6 = 1.0 - studentized_range_cdf(4.339195, 3, 6.0);
+        assert!((p_tukey_3_6 - 0.05).abs() < 1e-3, "got {}", p_tukey_3_6);
+
+        let p_tukey_4_12 = 1.0 - studentized_range_cdf(4.19866, 4, 12.0);
+        assert!((p_tukey_4_12 - 0.05).abs() < 1e-3, "got {}", p_tukey_4_12);
+
+        let p_tukey_5_20 = 1.0 - studentized_range_cdf(4.23186, 5, 20.0);
+        assert!((p_tukey_5_20 - 0.05).abs() < 1e-3, "got {}", p_tukey_5_20);
+
+        let d_m1 = 2.228139;
+        let p_dunnett_m1 = 1.0 - dunnett_two_sided_cdf(d_m1, &[0.5_f64.sqrt()], 10.0);
+        assert!((p_dunnett_m1 - 0.05).abs() < 1e-3, "got {}", p_dunnett_m1);
+
+        let r = 0.5_f64.sqrt();
+        let p_dunnett_2_12 = 1.0 - dunnett_two_sided_cdf(2.502, &[r, r], 12.0);
+        assert!((p_dunnett_2_12 - 0.05).abs() < 1e-3, "got {}", p_dunnett_2_12);
+
+        let p_dunnett_3_16 = 1.0 - dunnett_two_sided_cdf(2.592, &[r, r, r], 16.0);
+        assert!((p_dunnett_3_16 - 0.05).abs() < 1e-3, "got {}", p_dunnett_3_16);
+
+        let p_dunnett_4_20 = 1.0 - dunnett_two_sided_cdf(2.651, &[r, r, r, r], 20.0);
+        assert!((p_dunnett_4_20 - 0.05).abs() < 1e-3, "got {}", p_dunnett_4_20);
+
+        let labels = vec!["Ctrl".to_string(), "Low".to_string(), "High".to_string()];
+        let groups = vec![
+            vec![10.0, 11.0, 12.0, 10.5, 11.5],
+            vec![12.0, 13.0, 12.5, 11.8, 13.2],
+            vec![15.0, 16.0, 15.5, 14.8, 16.2],
+        ];
+        let tukey = one_way_anova_with_method(&labels, &groups, PostHocMethod::TukeyHsd).unwrap();
+        let dunnett = one_way_anova_with_method(
+            &labels,
+            &groups,
+            PostHocMethod::Dunnett { control_index: 0 },
+        )
+        .unwrap();
+        let sidak = one_way_anova_with_method(&labels, &groups, PostHocMethod::Sidak).unwrap();
+        assert!(dunnett.post_hoc[0].p_value < sidak.post_hoc[0].p_value);
+        assert!(tukey.post_hoc[0].p_value > 0.0 && tukey.post_hoc[0].p_value < 0.05);
     }
 
     #[test]
