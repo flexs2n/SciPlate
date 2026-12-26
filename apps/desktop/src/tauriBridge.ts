@@ -103,6 +103,34 @@ export async function openNativeBiofig(path: string): Promise<BiofigDocument> {
   return invoke<BiofigDocument>('open_biofig', { path });
 }
 
+export async function pickOpenBiofigPath(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>('pick_open_biofig_dialog');
+}
+
+export async function pickSaveBiofigPath(defaultName: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>('pick_save_biofig_dialog', { defaultName });
+}
+
+export async function pickExportFolderPath(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>('pick_export_folder_dialog');
+}
+
+export async function watchNativeBiofig(path: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke('watch_biofig', { path });
+}
+
 export async function importNativeLocalSvg(
   name: string,
   rawSvg: string,

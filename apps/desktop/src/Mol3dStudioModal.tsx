@@ -17,28 +17,46 @@ export interface Mol3dBakeRequest {
   camera_quaternion: [number, number, number, number];
 }
 
+export interface DroppedMol3dPayload {
+  label: string;
+  format: string;
+  content: string;
+}
+
 interface Mol3dStudioModalProps {
   initialNode: Mol3dNode | null;
+  initialDropped?: DroppedMol3dPayload | null;
   onClose: () => void;
   onBake: (request: Mol3dBakeRequest) => void;
 }
 
 const DEFAULT_QUAT: [number, number, number, number] = [0.22, 0.29, 0.04, 0.93];
 
-export function Mol3dStudioModal({ initialNode, onClose, onBake }: Mol3dStudioModalProps) {
+export function Mol3dStudioModal({
+  initialNode,
+  initialDropped,
+  onClose,
+  onBake,
+}: Mol3dStudioModalProps) {
   const draggingRef = useRef<{ x: number; y: number } | null>(null);
 
-  const [label, setLabel] = useState(initialNode?.label ?? 'GPCR 4-Helix Bundle');
+  const [label, setLabel] = useState(
+    initialDropped?.label ?? initialNode?.label ?? 'GPCR 4-Helix Bundle'
+  );
   const [format, setFormat] = useState(
-    initialNode?.source.source_kind === 'inline_structure' ? initialNode.source.format : 'pdb'
+    initialDropped?.format ??
+      (initialNode?.source.source_kind === 'inline_structure' ? initialNode.source.format : 'pdb')
   );
   const [content, setContent] = useState(() =>
-    initialNode?.source.source_kind === 'inline_structure'
+    initialDropped?.content ??
+    (initialNode?.source.source_kind === 'inline_structure'
       ? initialNode.source.content
-      : sample_pdb_structure()
+      : sample_pdb_structure())
   );
   const [representation, setRepresentation] = useState<'cartoon' | 'surface' | 'ball_and_stick'>(
-    initialNode?.representation ?? 'cartoon'
+    initialDropped?.format === 'sdf' || initialDropped?.format === 'mol'
+      ? 'ball_and_stick'
+      : (initialNode?.representation ?? 'cartoon')
   );
   const [showLigands, setShowLigands] = useState(initialNode?.show_ligands ?? true);
   const [quat, setQuat] = useState<[number, number, number, number]>(

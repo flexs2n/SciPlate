@@ -6,10 +6,18 @@ import initWasm, {
   list_brand_kits,
   list_templates,
   normalize_svg_to_palette,
+  parse_graph_csv,
+  parse_graph_prism,
+  parse_graph_pzfx,
+  parse_graph_xlsx,
   scientific_symbols,
 } from './wasm/biofig_wasm';
 import { GraphingStudioModal, type PlotCommitRequest } from './GraphingStudioModal';
-import { Mol3dStudioModal, type Mol3dBakeRequest } from './Mol3dStudioModal';
+import {
+  Mol3dStudioModal,
+  type DroppedMol3dPayload,
+  type Mol3dBakeRequest,
+} from './Mol3dStudioModal';
 import {
   artboardMmToCanvasPx,
   clientToArtboardMm,
@@ -29,14 +37,21 @@ import {
 import {
   exportNativeFigure,
   isTauriRuntime,
+  openNativeBiofig,
+  pickExportFolderPath,
+  pickOpenBiofigPath,
+  pickSaveBiofigPath,
+  saveNativeBiofig,
   searchNativeIcons,
   subscribeLiveFileReload,
+  watchNativeBiofig,
 } from './tauriBridge';
 import type {
   BezierPath,
   BiofigDocument,
   BrandKitTheme,
   CanvasFrame,
+  DatasetTable,
   IconNode,
   IconRecord,
   JournalSpec,
@@ -91,6 +106,7 @@ export function App() {
   const clipboardIdsRef = useRef<string[]>([]);
   const iconImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const iconFingerprintsRef = useRef<Map<string, string>>(new Map());
+  const openFileInputRef = useRef<HTMLInputElement | null>(null);
   const nextIdRef = useRef<number>(500);
 
   const [ready, setReady] = useState(false);
@@ -102,8 +118,11 @@ export function App() {
   const [symbols, setSymbols] = useState<Array<[string, string]>>([]);
   const [molModalOpen, setMolModalOpen] = useState(false);
   const [editingMolNode, setEditingMolNode] = useState<Mol3dNode | null>(null);
+  const [droppedMolPayload, setDroppedMolPayload] = useState<DroppedMol3dPayload | null>(null);
   const [graphModalOpen, setGraphModalOpen] = useState(false);
   const [editingPlotNode, setEditingPlotNode] = useState<PlotNode | null>(null);
+  const [droppedDataset, setDroppedDataset] = useState<DatasetTable | null>(null);
+  const [isDragOverCanvas, setIsDragOverCanvas] = useState(false);
   const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
   const [connectorArrow, setConnectorArrow] = useState<
     'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
@@ -1174,10 +1193,9 @@ export function App() {
     setSelectedIds([iconId]);
   };
 
-  const handleLocalSvgUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+  const importSvgFileAt = async (file: File, position: PointMm) => {
     const editor = editorRef.current;
-    if (!file || !editor || !doc) {
+    if (!editor || !doc) {
       return;
     }
     const rawSvg = await file.text();
@@ -1202,13 +1220,13 @@ export function App() {
     execute(
       {
         command: 'add_node',
-        artboard_id: doc.artboards[0]?.id ?? 'board_1',
+        artboard_id: activeArtboardId || doc.artboards[0]?.id || 'board_1',
         node: {
           node_type: 'icon',
           id: iconId,
           name: file.name,
           asset_ref: assetId,
-          position: { x: 88, y: 65 },
+          position,
           width_mm: 24,
           height_mm: 24,
           rotation_rad: 0,
@@ -1224,6 +1242,107 @@ export function App() {
     );
     setSelectedIds([iconId]);
     setRightTab('preflight');
+  };
+
+  const handleLocalSvgUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    await importSvgFileAt(file, { x: 88, y: 65 });
+  };
+
+  const handleDroppedFiles = async (files: FileList, dropPtMm: PointMm) => {
+    const editor = editorRef.current;
+    if (!editor || !doc || files.length === 0) {
+      return;
+    }
+    const file = files[0];
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    try {
+      if (ext === 'biofig' || ext === 'json') {
+        const text = await file.text();
+        editor.load_json(text);
+        setSelectedIds([]);
+        setStatusMessage(`Loaded ${file.name}`);
+        refreshView();
+      } else if (ext === 'svg') {
+        await importSvgFileAt(file, dropPtMm);
+      } else if (ext === 'pdb' || ext === 'cif' || ext === 'mmcif' || ext === 'sdf' || ext === 'mol') {
+        const content = await file.text();
+        setEditingMolNode(null);
+        setDroppedMolPayload({
+          label: file.name.replace(/\.(pdb|cif|mmcif|sdf|mol)$/i, ''),
+          format: ext,
+          content,
+        });
+        setMolModalOpen(true);
+        setStatusMessage(`Loaded 3D structure "${file.name}" into 3D Studio`);
+      } else if (ext === 'csv' || ext === 'tsv' || ext === 'xlsx' || ext === 'pzfx' || ext === 'prism') {
+        const id = `ds_${Date.now()}`;
+        const title = file.name.replace(/\.(csv|tsv|xlsx|pzfx|prism)$/i, '');
+        let parsed: DatasetTable;
+        if (ext === 'xlsx') {
+          parsed = parse_graph_xlsx(id, title, new Uint8Array(await file.arrayBuffer())) as DatasetTable;
+        } else if (ext === 'prism') {
+          parsed = parse_graph_prism(id, new Uint8Array(await file.arrayBuffer())) as DatasetTable;
+        } else if (ext === 'pzfx') {
+          parsed = parse_graph_pzfx(id, await file.text()) as DatasetTable;
+        } else {
+          parsed = parse_graph_csv(id, title, await file.text()) as DatasetTable;
+        }
+        setEditingPlotNode(null);
+        setDroppedDataset(parsed);
+        setGraphModalOpen(true);
+        setStatusMessage(`Loaded dataset "${file.name}" into Graphing Studio`);
+      } else {
+        setStatusMessage(`Unsupported dropped file format: .${ext}`);
+      }
+    } catch (err) {
+      setStatusMessage(`Import failed: ${String(err)}`);
+    }
+  };
+
+  const handleOpenBiofig = async () => {
+    const editor = editorRef.current;
+    if (!editor) {
+      return;
+    }
+    if (isTauriRuntime()) {
+      const path = await pickOpenBiofigPath();
+      if (!path) {
+        return;
+      }
+      try {
+        const loaded = await openNativeBiofig(path);
+        editor.load_json(JSON.stringify(loaded));
+        await watchNativeBiofig(path);
+        setSelectedIds([]);
+        setStatusMessage(`Opened ${path} (live watch active)`);
+        refreshView();
+      } catch (err) {
+        setStatusMessage(`Open failed: ${String(err)}`);
+      }
+    } else {
+      openFileInputRef.current?.click();
+    }
+  };
+
+  const handleBrowserBiofigSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    const editor = editorRef.current;
+    if (!file || !editor) {
+      return;
+    }
+    try {
+      const text = await file.text();
+      editor.load_json(text);
+      setSelectedIds([]);
+      setStatusMessage(`Opened ${file.name}`);
+      refreshView();
+    } catch (err) {
+      setStatusMessage(`Open failed: ${String(err)}`);
+    }
   };
 
   const downloadFile = (filename: string, content: string, mime: string) => {
@@ -1355,11 +1474,12 @@ export function App() {
       setStatusMessage('Run inside Tauri desktop or CLI (`sciplate export --format pptx`) for native OOXML .pptx');
       return;
     }
+    const outDir = (await pickExportFolderPath()) ?? './build';
     try {
       const files = await exportNativeFigure(
         doc,
         ['pptx'],
-        './build',
+        outDir,
         'sciplate_deck',
         300,
         false
@@ -1390,9 +1510,23 @@ export function App() {
 
   const activeBoard = doc?.artboards.find((b) => b.id === activeArtboardId) ?? doc?.artboards[0] ?? null;
 
-  const handleSaveBiofig = () => {
+  const handleSaveBiofig = async () => {
     const editor = editorRef.current;
-    if (!editor) {
+    if (!editor || !doc) {
+      return;
+    }
+    if (isTauriRuntime()) {
+      const path = await pickSaveBiofigPath('figure.biofig');
+      if (!path) {
+        return;
+      }
+      try {
+        await saveNativeBiofig(path, doc);
+        await watchNativeBiofig(path);
+        setStatusMessage(`Saved ${path}`);
+      } catch (err) {
+        setStatusMessage(`Save failed: ${String(err)}`);
+      }
       return;
     }
     const json = editor.export_canonical_json();
@@ -1408,16 +1542,17 @@ export function App() {
       handleExportSvg();
       return;
     }
+    const outDir = (await pickExportFolderPath()) ?? './build';
     try {
       const files = await exportNativeFigure(
         doc,
         ['svg', 'pdf', 'png', 'tiff'],
-        './build',
+        outDir,
         'sciplate_figure',
         600,
         true
       );
-      setStatusMessage(`Exported ${files.length} publication files to ./build`);
+      setStatusMessage(`Exported ${files.length} publication files to ${outDir}`);
     } catch (err) {
       setStatusMessage(`Export blocked: ${String(err)}`);
       setRightTab('preflight');
@@ -1644,6 +1779,20 @@ export function App() {
           >
             3D PDB Studio
           </button>
+          <button
+            type="button"
+            onClick={handleOpenBiofig}
+            className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 hover:bg-slate-700"
+          >
+            Open
+          </button>
+          <input
+            ref={openFileInputRef}
+            type="file"
+            accept=".biofig,.json"
+            onChange={handleBrowserBiofigSelected}
+            className="hidden"
+          />
           <button
             type="button"
             onClick={handleSaveBiofig}
@@ -1913,8 +2062,50 @@ export function App() {
           </div>
         </aside>
 
-        <main className="relative flex flex-1 flex-col overflow-hidden bg-slate-950">
+        <main
+          className="relative flex flex-1 flex-col overflow-hidden bg-slate-950"
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDragOverCanvas) {
+              setIsDragOverCanvas(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) {
+              setIsDragOverCanvas(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOverCanvas(false);
+            const canvas = canvasRef.current;
+            if (!canvas || !doc) {
+              return;
+            }
+            const rect = canvas.getBoundingClientRect();
+            const dropPt = clientToArtboardMm(
+              e.clientX,
+              e.clientY,
+              rect,
+              doc,
+              activeArtboardId,
+              zoom,
+              panMmRef.current
+            );
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+              void handleDroppedFiles(e.dataTransfer.files, dropPt);
+            }
+          }}
+        >
           <div className="relative flex-1 overflow-hidden">
+            {isDragOverCanvas && (
+              <div
+                data-testid="canvas-drop-overlay"
+                className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-sky-950/70 text-sm font-semibold text-sky-100 backdrop-blur-xs"
+              >
+                Drop .biofig, .svg, .pdb / .cif / .sdf, or .csv / .xlsx / .pzfx / .prism onto canvas
+              </div>
+            )}
             <canvas
               ref={canvasRef}
               data-testid="studio-canvas"
@@ -2447,11 +2638,16 @@ export function App() {
       {molModalOpen && (
         <Mol3dStudioModal
           initialNode={editingMolNode}
+          initialDropped={droppedMolPayload}
           onClose={() => {
             setMolModalOpen(false);
             setEditingMolNode(null);
+            setDroppedMolPayload(null);
           }}
-          onBake={handleBakeMol3d}
+          onBake={(req) => {
+            setDroppedMolPayload(null);
+            handleBakeMol3d(req);
+          }}
         />
       )}
 
@@ -2459,16 +2655,21 @@ export function App() {
         <GraphingStudioModal
           initialPlot={editingPlotNode}
           initialDataset={
-            editingPlotNode && doc?.datasets
+            droppedDataset ??
+            (editingPlotNode && doc?.datasets
               ? (doc.datasets[editingPlotNode.dataset_ref] ?? null)
-              : null
+              : null)
           }
           paletteSlug={doc?.meta.palette_slug ?? 'nature'}
           onClose={() => {
             setGraphModalOpen(false);
             setEditingPlotNode(null);
+            setDroppedDataset(null);
           }}
-          onCommit={handleCommitPlot}
+          onCommit={(req) => {
+            setDroppedDataset(null);
+            handleCommitPlot(req);
+          }}
         />
       )}
     </div>

@@ -30,6 +30,30 @@ fn open_biofig(path: String) -> Result<BiofigDocument, String> {
 }
 
 #[tauri::command]
+fn pick_open_biofig_dialog() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("SciPlate Figure", &["biofig", "json"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn pick_save_biofig_dialog(default_name: String) -> Option<String> {
+    rfd::FileDialog::new()
+        .set_file_name(default_name)
+        .add_filter("SciPlate Figure", &["biofig"])
+        .save_file()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn pick_export_folder_dialog() -> Option<String> {
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 fn save_biofig(path: String, document: BiofigDocument) -> Result<String, String> {
     let canonical = document
         .to_canonical_json()
@@ -212,6 +236,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_biofig,
             save_biofig,
+            pick_open_biofig_dialog,
+            pick_save_biofig_dialog,
+            pick_export_folder_dialog,
             export_figure,
             search_icons,
             import_local_svg,
