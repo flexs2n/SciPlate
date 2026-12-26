@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::curve::{ArcLengthIndex, BezierPath, CubicSegment};
+use crate::schema::{BiofigDocument, SceneNode};
 use crate::units::{PointMm, Vec2Mm};
 
 const CONCAVE_CLAMP_RATIO: f64 = 0.88;
@@ -337,53 +338,9 @@ impl SceneState {
         let Some(membrane) = self.membranes.iter_mut().find(|m| m.id == membrane_id) else {
             return false;
         };
-        let seg_count = membrane.path.segments.len();
-        if segment_index >= seg_count {
+        if !move_membrane_control_point(membrane, segment_index, point_index, next) {
             return false;
         }
-
-        match point_index {
-            0 => {
-                let prev = membrane.path.segments[segment_index].p0;
-                let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
-                membrane.path.segments[segment_index].p0 = next;
-                membrane.path.segments[segment_index].p1 =
-                    membrane.path.segments[segment_index].p1.offset(delta);
-                if segment_index > 0 {
-                    membrane.path.segments[segment_index - 1].p3 = next;
-                    membrane.path.segments[segment_index - 1].p2 =
-                        membrane.path.segments[segment_index - 1].p2.offset(delta);
-                } else if membrane.path.closed {
-                    let last = seg_count - 1;
-                    membrane.path.segments[last].p3 = next;
-                    membrane.path.segments[last].p2 =
-                        membrane.path.segments[last].p2.offset(delta);
-                }
-            }
-            1 => {
-                membrane.path.segments[segment_index].p1 = next;
-            }
-            2 => {
-                membrane.path.segments[segment_index].p2 = next;
-            }
-            3 => {
-                let prev = membrane.path.segments[segment_index].p3;
-                let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
-                membrane.path.segments[segment_index].p3 = next;
-                membrane.path.segments[segment_index].p2 =
-                    membrane.path.segments[segment_index].p2.offset(delta);
-                if segment_index + 1 < seg_count {
-                    membrane.path.segments[segment_index + 1].p0 = next;
-                    membrane.path.segments[segment_index + 1].p1 =
-                        membrane.path.segments[segment_index + 1].p1.offset(delta);
-                } else if membrane.path.closed {
-                    membrane.path.segments[0].p0 = next;
-                    membrane.path.segments[0].p1 = membrane.path.segments[0].p1.offset(delta);
-                }
-            }
-            _ => return false,
-        }
-
         self.resync_snapped_proteins(membrane_id);
         true
     }
@@ -868,5 +825,150 @@ fn push_cubic_points(out: &mut Vec<f32>, pts: &[PointMm; 4]) {
     for pt in pts {
         out.push(pt.x as f32);
         out.push(pt.y as f32);
+    }
+}
+
+pub fn move_membrane_control_point(
+    membrane: &mut MembraneNode,
+    segment_index: usize,
+    point_index: usize,
+    next: PointMm,
+) -> bool {
+    let seg_count = membrane.path.segments.len();
+    if segment_index >= seg_count {
+        return false;
+    }
+
+    match point_index {
+        0 => {
+            let prev = membrane.path.segments[segment_index].p0;
+            let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
+            membrane.path.segments[segment_index].p0 = next;
+            membrane.path.segments[segment_index].p1 =
+                membrane.path.segments[segment_index].p1.offset(delta);
+            if segment_index > 0 {
+                membrane.path.segments[segment_index - 1].p3 = next;
+                membrane.path.segments[segment_index - 1].p2 =
+                    membrane.path.segments[segment_index - 1].p2.offset(delta);
+            } else if membrane.path.closed {
+                let last = seg_count - 1;
+                membrane.path.segments[last].p3 = next;
+                membrane.path.segments[last].p2 =
+                    membrane.path.segments[last].p2.offset(delta);
+            }
+        }
+        1 => {
+            membrane.path.segments[segment_index].p1 = next;
+        }
+        2 => {
+            membrane.path.segments[segment_index].p2 = next;
+        }
+        3 => {
+            let prev = membrane.path.segments[segment_index].p3;
+            let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
+            membrane.path.segments[segment_index].p3 = next;
+            membrane.path.segments[segment_index].p2 =
+                membrane.path.segments[segment_index].p2.offset(delta);
+            if segment_index + 1 < seg_count {
+                membrane.path.segments[segment_index + 1].p0 = next;
+                membrane.path.segments[segment_index + 1].p1 =
+                    membrane.path.segments[segment_index + 1].p1.offset(delta);
+            } else if membrane.path.closed {
+                membrane.path.segments[0].p0 = next;
+                membrane.path.segments[0].p1 = membrane.path.segments[0].p1.offset(delta);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+pub fn move_membrane_control_point_in_doc(
+    doc: &mut BiofigDocument,
+    membrane_id: &str,
+    segment_index: usize,
+    point_index: usize,
+    next: PointMm,
+) -> bool {
+    let updated_path = {
+        let Some(SceneNode::Membrane(membrane)) = doc.find_node_mut(membrane_id) else {
+            return false;
+        };
+        if !move_membrane_control_point(membrane, segment_index, point_index, next) {
+            return false;
+        }
+        membrane.path.clone()
+    };
+
+    let index = ArcLengthIndex::build(&updated_path);
+    for node in &mut doc.nodes {
+        if let SceneNode::Protein(protein) = node
+            && protein.snapped_membrane_id.as_deref() == Some(membrane_id)
+            && let Some(s) = protein.snapped_arc_length
+            && let Some(sample) = index.sample_at(s)
+        {
+            protein.position = sample.position;
+            protein.rotation_rad = sample.tangent.y.atan2(sample.tangent.x);
+            protein.snapped_arc_length = Some(sample.arc_length);
+        }
+    }
+    true
+}
+
+pub fn move_protein_with_snap_in_doc(
+    doc: &mut BiofigDocument,
+    protein_id: &str,
+    pointer: PointMm,
+    snap_config: SnapConfig,
+) -> bool {
+    let currently_snapped = match doc.find_node(protein_id) {
+        Some(SceneNode::Protein(p)) => p.snapped_membrane_id.clone(),
+        _ => return false,
+    };
+
+    let mut best: Option<(String, f64, f64, PointMm, Vec2Mm)> = None;
+    for node in &doc.nodes {
+        if let SceneNode::Membrane(membrane) = node {
+            let index = ArcLengthIndex::build(&membrane.path);
+            if let Some(proj) = index.project(pointer) {
+                let threshold = if currently_snapped.as_deref() == Some(membrane.id.as_str()) {
+                    snap_config.release_distance_mm
+                } else {
+                    snap_config.snap_distance_mm
+                };
+                if proj.distance <= threshold {
+                    let closer = best
+                        .as_ref()
+                        .map(|(_, d, _, _, _)| proj.distance < *d)
+                        .unwrap_or(true);
+                    if closer {
+                        best = Some((
+                            membrane.id.clone(),
+                            proj.distance,
+                            proj.arc_length,
+                            proj.position,
+                            proj.tangent,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(SceneNode::Protein(protein)) = doc.find_node_mut(protein_id) {
+        if let Some((mid, _, s, pos, tan)) = best {
+            protein.position = pos;
+            protein.rotation_rad = tan.y.atan2(tan.x);
+            protein.snapped_membrane_id = Some(mid);
+            protein.snapped_arc_length = Some(s);
+        } else {
+            protein.position = pointer;
+            protein.rotation_rad = 0.0;
+            protein.snapped_membrane_id = None;
+            protein.snapped_arc_length = None;
+        }
+        true
+    } else {
+        false
     }
 }

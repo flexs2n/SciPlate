@@ -20,7 +20,8 @@ pub use antibody::{AntibodyCapsule, AntibodyConjugate, AntibodyGeometry, Antibod
 pub use bilayer::{
     BilayerGeometry, BilayerStyle, ExclusionInterval, ExplodedLipid, Leaflet, LipidInstance,
     MembraneNode, MembraneRenderPack, ProteinKind, SceneRenderPack, SceneState, SnapConfig,
-    TransmembraneProtein, generate_bilayer, merge_exclusion_intervals,
+    TransmembraneProtein, generate_bilayer, merge_exclusion_intervals, move_membrane_control_point,
+    move_membrane_control_point_in_doc, move_protein_with_snap_in_doc,
 };
 pub use brushes::{
     BeadElement, BrushGeometry, BrushKind, CellTile, HelixRung, ParametricBrushNode,
@@ -557,5 +558,46 @@ mod tests {
         let span_narrow = g_narrow.last().unwrap().position.x - g_narrow.first().unwrap().position.x;
         let span_wide = g_wide.last().unwrap().position.x - g_wide.first().unwrap().position.x;
         assert!(span_narrow < span_wide * 0.45);
+    }
+
+    #[test]
+    fn preserves_closed_vesicle_hinge_sync_on_seam_drag() {
+        let vesicle_scene = SceneState::closed_vesicle_demo_scene();
+        let mut doc = BiofigDocument::new("Closed Vesicle", JournalPreset::NatureDoubleCol);
+        doc.add_node("board_1", SceneNode::Membrane(vesicle_scene.membranes[0].clone()));
+        let mid = vesicle_scene.membranes[0].id.clone();
+        let last_seg = vesicle_scene.membranes[0].path.segments.len() - 1;
+
+        assert!(move_membrane_control_point_in_doc(
+            &mut doc,
+            &mid,
+            0,
+            0,
+            PointMm::new(112.0, 58.0)
+        ));
+        let mem_after_first = match doc.find_node(&mid).unwrap() {
+            SceneNode::Membrane(m) => m,
+            _ => panic!("expected membrane"),
+        };
+        assert_eq!(
+            mem_after_first.path.segments[0].p0,
+            mem_after_first.path.segments[last_seg].p3
+        );
+
+        assert!(move_membrane_control_point_in_doc(
+            &mut doc,
+            &mid,
+            last_seg,
+            3,
+            PointMm::new(118.0, 62.0)
+        ));
+        let mem_after_second = match doc.find_node(&mid).unwrap() {
+            SceneNode::Membrane(m) => m,
+            _ => panic!("expected membrane"),
+        };
+        assert_eq!(
+            mem_after_second.path.segments[0].p0,
+            mem_after_second.path.segments[last_seg].p3
+        );
     }
 }

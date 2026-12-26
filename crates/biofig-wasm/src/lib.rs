@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
 use biofig_core::{
-    AntibodyGeometry, ArcLengthIndex, BilayerStyle, BiofigDocument, BrandKitTheme, BrushGeometry,
-    EditorCommand, EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, Mol3dNode,
-    PlacedGlyph, PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
+    AntibodyGeometry, BilayerStyle, BiofigDocument, BrandKitTheme, BrushGeometry, EditorCommand,
+    EditorSession, EmbeddedAsset, JournalPreset, JournalSpec, Leaflet, Mol3dNode, PlacedGlyph,
+    PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
     SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
-    Vec2Mm, apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
+    apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
     build_slide_deck_document, builtin_brand_kits, fit_freehand_bezier, generate_bilayer,
-    generate_brush_geometry, list_pathway_templates, render_document_to_svg, route_connector,
-    run_preflight,
+    generate_brush_geometry, list_pathway_templates, move_membrane_control_point_in_doc,
+    move_protein_with_snap_in_doc, render_document_to_svg, route_connector, run_preflight,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -754,57 +754,12 @@ impl WasmBiofigEditor {
     }
 
     pub fn move_protein_with_snap(&mut self, protein_id: &str, x_mm: f64, y_mm: f64) -> bool {
-        let pointer = PointMm::new(x_mm, y_mm);
-        let currently_snapped = match self.session.document.find_node(protein_id) {
-            Some(SceneNode::Protein(p)) => p.snapped_membrane_id.clone(),
-            _ => return false,
-        };
-
-        let mut best: Option<(String, f64, f64, PointMm, Vec2Mm)> = None;
-        for node in &self.session.document.nodes {
-            if let SceneNode::Membrane(membrane) = node {
-                let index = ArcLengthIndex::build(&membrane.path);
-                if let Some(proj) = index.project(pointer) {
-                    let threshold = if currently_snapped.as_deref() == Some(membrane.id.as_str()) {
-                        self.snap_config.release_distance_mm
-                    } else {
-                        self.snap_config.snap_distance_mm
-                    };
-                    if proj.distance <= threshold {
-                        let closer = best
-                            .as_ref()
-                            .map(|(_, d, _, _, _)| proj.distance < *d)
-                            .unwrap_or(true);
-                        if closer {
-                            best = Some((
-                                membrane.id.clone(),
-                                proj.distance,
-                                proj.arc_length,
-                                proj.position,
-                                proj.tangent,
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        if let Some(SceneNode::Protein(protein)) = self.session.document.find_node_mut(protein_id) {
-            if let Some((mid, _, s, pos, tan)) = best {
-                protein.position = pos;
-                protein.rotation_rad = tan.y.atan2(tan.x);
-                protein.snapped_membrane_id = Some(mid);
-                protein.snapped_arc_length = Some(s);
-            } else {
-                protein.position = pointer;
-                protein.rotation_rad = 0.0;
-                protein.snapped_membrane_id = None;
-                protein.snapped_arc_length = None;
-            }
-            true
-        } else {
-            false
-        }
+        move_protein_with_snap_in_doc(
+            &mut self.session.document,
+            protein_id,
+            PointMm::new(x_mm, y_mm),
+            self.snap_config,
+        )
     }
 
     pub fn move_membrane_control_point(
@@ -815,62 +770,13 @@ impl WasmBiofigEditor {
         x_mm: f64,
         y_mm: f64,
     ) -> bool {
-        let next = PointMm::new(x_mm, y_mm);
-        let updated_path = {
-            let Some(SceneNode::Membrane(membrane)) =
-                self.session.document.find_node_mut(membrane_id)
-            else {
-                return false;
-            };
-            let seg_count = membrane.path.segments.len();
-            if segment_index >= seg_count {
-                return false;
-            }
-            match point_index {
-                0 => {
-                    let prev = membrane.path.segments[segment_index].p0;
-                    let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
-                    membrane.path.segments[segment_index].p0 = next;
-                    membrane.path.segments[segment_index].p1 =
-                        membrane.path.segments[segment_index].p1.offset(delta);
-                    if segment_index > 0 {
-                        membrane.path.segments[segment_index - 1].p3 = next;
-                        membrane.path.segments[segment_index - 1].p2 =
-                            membrane.path.segments[segment_index - 1].p2.offset(delta);
-                    }
-                }
-                1 => membrane.path.segments[segment_index].p1 = next,
-                2 => membrane.path.segments[segment_index].p2 = next,
-                3 => {
-                    let prev = membrane.path.segments[segment_index].p3;
-                    let delta = Vec2Mm::new(next.x - prev.x, next.y - prev.y);
-                    membrane.path.segments[segment_index].p3 = next;
-                    membrane.path.segments[segment_index].p2 =
-                        membrane.path.segments[segment_index].p2.offset(delta);
-                    if segment_index + 1 < seg_count {
-                        membrane.path.segments[segment_index + 1].p0 = next;
-                        membrane.path.segments[segment_index + 1].p1 =
-                            membrane.path.segments[segment_index + 1].p1.offset(delta);
-                    }
-                }
-                _ => return false,
-            }
-            membrane.path.clone()
-        };
-
-        let index = ArcLengthIndex::build(&updated_path);
-        for node in &mut self.session.document.nodes {
-            if let SceneNode::Protein(protein) = node
-                && protein.snapped_membrane_id.as_deref() == Some(membrane_id)
-                && let Some(s) = protein.snapped_arc_length
-                && let Some(sample) = index.sample_at(s)
-            {
-                protein.position = sample.position;
-                protein.rotation_rad = sample.tangent.y.atan2(sample.tangent.x);
-                protein.snapped_arc_length = Some(sample.arc_length);
-            }
-        }
-        true
+        move_membrane_control_point_in_doc(
+            &mut self.session.document,
+            membrane_id,
+            segment_index,
+            point_index,
+            PointMm::new(x_mm, y_mm),
+        )
     }
 
     pub fn run_preflight(&self) -> Result<JsValue, JsValue> {
