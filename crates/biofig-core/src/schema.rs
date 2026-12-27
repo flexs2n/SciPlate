@@ -145,6 +145,9 @@ pub enum BasicShapeKind {
     Rectangle,
     Ellipse,
     RoundedBox,
+    ZoomLoupe,
+    BraceLeft,
+    BraceRight,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +198,41 @@ impl Default for ImageCrop {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LadderMarker {
+    pub label: String,
+    pub y_fraction: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GelAnnotation {
+    pub enabled: bool,
+    pub lanes: Vec<String>,
+    pub ladder_markers: Vec<LadderMarker>,
+    pub label_color: String,
+}
+
+impl Default for GelAnnotation {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            lanes: vec![
+                "Ctrl".to_string(),
+                "1 µM".to_string(),
+                "10 µM".to_string(),
+                "100 µM".to_string(),
+            ],
+            ladder_markers: vec![
+                LadderMarker { label: "130 kDa".to_string(), y_fraction: 0.16 },
+                LadderMarker { label: "70 kDa".to_string(), y_fraction: 0.38 },
+                LadderMarker { label: "55 kDa".to_string(), y_fraction: 0.58 },
+                LadderMarker { label: "35 kDa".to_string(), y_fraction: 0.80 },
+            ],
+            label_color: "#0F172A".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageNode {
     pub id: String,
     pub name: String,
@@ -210,6 +248,8 @@ pub struct ImageNode {
     pub crop: ImageCrop,
     #[serde(default)]
     pub scale_bar: Option<ScaleBarSpec>,
+    #[serde(default)]
+    pub gel_annotation: Option<GelAnnotation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

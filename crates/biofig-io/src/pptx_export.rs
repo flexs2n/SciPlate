@@ -312,7 +312,9 @@ fn emit_pptx_shape(out: &mut String, id: usize, shape: &ShapeNode) {
     let prst = match shape.kind {
         BasicShapeKind::Rectangle => "rect",
         BasicShapeKind::RoundedBox => "roundRect",
-        BasicShapeKind::Ellipse => "ellipse",
+        BasicShapeKind::Ellipse | BasicShapeKind::ZoomLoupe => "ellipse",
+        BasicShapeKind::BraceLeft => "leftBrace",
+        BasicShapeKind::BraceRight => "rightBrace",
     };
     let x = mm_to_emu(shape.bounds.x);
     let y = mm_to_emu(shape.bounds.y);

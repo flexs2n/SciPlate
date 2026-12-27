@@ -50,8 +50,9 @@ pub use preflight::{
 };
 pub use schema::{
     Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
-    DocumentMode, EmbeddedAsset, ExplodedBrushNode, ImageCrop, ImageNode, LicensePolicy, NodeGroup,
-    SCHEMA_VERSION, ScaleBarSpec, SceneNode, ShapeNode, VectorPathNode,
+    DocumentMode, EmbeddedAsset, ExplodedBrushNode, GelAnnotation, ImageCrop, ImageNode,
+    LadderMarker, LicensePolicy, NodeGroup, SCHEMA_VERSION, ScaleBarSpec, SceneNode, ShapeNode,
+    VectorPathNode,
 };
 pub use slides::{
     SlideAspectRatio, SlideMasterConfig, build_conference_poster_document,
@@ -759,6 +760,7 @@ mod tests {
                     color: "#FFFFFF".to_string(),
                     show_backdrop: true,
                 }),
+                gel_annotation: Some(GelAnnotation::default()),
             }),
         );
         doc.add_node(
@@ -796,7 +798,87 @@ mod tests {
         let svg = render_document_to_svg(&session.document, None);
         assert!(svg.contains("<image href=\"data:image/png;base64,AAAA\""));
         assert!(svg.contains("25 µm"));
+        assert!(svg.contains("130 kDa"));
+        assert!(svg.contains("10 µM"));
         assert!(svg.contains("id=\"pen_arrow_1\""));
+        assert!(run_preflight(&session.document).passed);
+    }
+
+    #[test]
+    fn arranges_multi_panel_grid_unifies_typography_and_renders_callouts() {
+        let mut doc = BiofigDocument::new("Grid & Callouts", JournalPreset::NatureDoubleCol);
+        for (idx, kind) in [
+            BasicShapeKind::RoundedBox,
+            BasicShapeKind::ZoomLoupe,
+            BasicShapeKind::BraceLeft,
+            BasicShapeKind::BraceRight,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            doc.add_node(
+                "board_1",
+                SceneNode::Shape(ShapeNode {
+                    id: format!("panel_{}", idx),
+                    name: format!("Panel {}", idx),
+                    kind,
+                    bounds: RectMm::new(10.0, 10.0, 28.0, 20.0),
+                    rotation_rad: 0.0,
+                    fill_color: "#DBEAFE".to_string(),
+                    stroke_color: "#1D3557".to_string(),
+                    stroke_width_mm: 0.9,
+                    corner_radius_mm: 2.0,
+                    opacity: 1.0,
+                    eraser_strokes: Vec::new(),
+                }),
+            );
+        }
+        doc.add_node(
+            "board_1",
+            SceneNode::RichText(RichTextNode {
+                id: "caption_1".to_string(),
+                position: PointMm::new(12.0, 90.0),
+                font_family: "Serif".to_string(),
+                font_size_pt: 14.0,
+                line_height: 1.2,
+                default_color: "#0F172A".to_string(),
+                align: TextAlign::Left,
+                max_width_mm: None,
+                spans: vec![TextSpan::plain("Sample caption")],
+            }),
+        );
+
+        let mut session = EditorSession::new(doc);
+        assert!(session.execute(EditorCommand::ArrangePanelGrid {
+            artboard_id: "board_1".to_string(),
+            node_ids: Vec::new(),
+            columns: 2,
+            gutter_mm: 8.0,
+            margin_mm: 10.0,
+        }));
+        let b0 = session.document.find_node("panel_0").unwrap().bounding_box().unwrap();
+        let b1 = session.document.find_node("panel_1").unwrap().bounding_box().unwrap();
+        let b2 = session.document.find_node("panel_2").unwrap().bounding_box().unwrap();
+        assert!(b1.x > b0.x + 20.0);
+        assert!(b2.y > b0.y + 15.0);
+
+        assert!(session.execute(EditorCommand::UnifyFigureTypography {
+            artboard_id: "board_1".to_string(),
+            font_family: "Liberation Sans".to_string(),
+            font_size_pt: 8.0,
+            stroke_width_mm: 0.35,
+        }));
+        if let SceneNode::RichText(txt) = session.document.find_node("caption_1").unwrap() {
+            assert_eq!(txt.font_family, "Liberation Sans");
+            assert!((txt.font_size_pt - 8.0).abs() < 1e-6);
+        }
+        if let SceneNode::Shape(sh) = session.document.find_node("panel_0").unwrap() {
+            assert!((sh.stroke_width_mm - 0.35).abs() < 1e-6);
+        }
+
+        let svg = render_document_to_svg(&session.document, None);
+        assert!(svg.contains("stroke-dasharray=\"2.0 1.2\""));
+        assert!(svg.contains("<path d=\"M"));
         assert!(run_preflight(&session.document).passed);
     }
 }

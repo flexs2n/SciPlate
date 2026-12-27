@@ -357,6 +357,64 @@ fn emit_shape(defs: &mut String, out: &mut String, shape: &ShapeNode) {
                 fmt(shape.stroke_width_mm)
             );
         }
+        BasicShapeKind::ZoomLoupe => {
+            let _ = write!(
+                out,
+                "<ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\" fill=\"{}\" fill-opacity=\"0.12\" stroke=\"{}\" stroke-width=\"{}\" stroke-dasharray=\"2.0 1.2\"/>",
+                fmt(cx),
+                fmt(cy),
+                fmt(shape.bounds.width * 0.5),
+                fmt(shape.bounds.height * 0.5),
+                escape_xml(&shape.fill_color),
+                escape_xml(&shape.stroke_color),
+                fmt(shape.stroke_width_mm.max(0.45))
+            );
+        }
+        BasicShapeKind::BraceLeft | BasicShapeKind::BraceRight => {
+            let x0 = shape.bounds.x;
+            let y0 = shape.bounds.y;
+            let w = shape.bounds.width.max(2.0);
+            let h = shape.bounds.height.max(6.0);
+            let ym = y0 + h * 0.5;
+            let (outer_x, tip_x) = if shape.kind == BasicShapeKind::BraceLeft {
+                (x0 + w, x0)
+            } else {
+                (x0, x0 + w)
+            };
+            let mid_x = x0 + w * 0.5;
+            let d = format!(
+                "M{} {}Q{} {} {} {}L{} {}Q{} {} {} {}Q{} {} {} {}L{} {}Q{} {} {} {}",
+                fmt(outer_x),
+                fmt(y0),
+                fmt(mid_x),
+                fmt(y0),
+                fmt(mid_x),
+                fmt(y0 + h * 0.18),
+                fmt(mid_x),
+                fmt(ym - h * 0.14),
+                fmt(mid_x),
+                fmt(ym),
+                fmt(tip_x),
+                fmt(ym),
+                fmt(mid_x),
+                fmt(ym),
+                fmt(mid_x),
+                fmt(ym + h * 0.14),
+                fmt(mid_x),
+                fmt(y0 + h * 0.82),
+                fmt(mid_x),
+                fmt(y0 + h),
+                fmt(outer_x),
+                fmt(y0 + h)
+            );
+            let _ = write!(
+                out,
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+                d,
+                escape_xml(&shape.stroke_color),
+                fmt(shape.stroke_width_mm.max(0.45))
+            );
+        }
     }
     out.push_str("</g>");
 }
@@ -997,6 +1055,52 @@ fn emit_image(defs: &mut String, out: &mut String, img: &ImageNode) {
             escape_xml(&sb.color),
             escape_xml(&sb.label)
         );
+    }
+
+    if let Some(gel) = &img.gel_annotation
+        && gel.enabled
+    {
+        let font_mm = (img.height_mm * 0.065).clamp(1.9, 3.0);
+        if !gel.lanes.is_empty() {
+            let lane_w = img.width_mm / gel.lanes.len() as f64;
+            for (idx, lane_label) in gel.lanes.iter().enumerate() {
+                let lx = img.position.x + lane_w * (idx as f64 + 0.5);
+                let ly = img.position.y - 1.5;
+                let _ = write!(
+                    out,
+                    "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.28\"/>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"Liberation Sans, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
+                    fmt(lx),
+                    fmt(img.position.y - 0.9),
+                    fmt(lx),
+                    fmt(img.position.y),
+                    escape_xml(&gel.label_color),
+                    fmt(lx),
+                    fmt(ly),
+                    fmt(font_mm),
+                    escape_xml(&gel.label_color),
+                    escape_xml(lane_label)
+                );
+            }
+        }
+        for marker in &gel.ladder_markers {
+            let my = img.position.y + img.height_mm * marker.y_fraction.clamp(0.02, 0.98);
+            let _ = write!(
+                out,
+                "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.32\"/>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"end\" font-family=\"Liberation Sans, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
+                fmt(img.position.x - 1.4),
+                fmt(my),
+                fmt(img.position.x),
+                fmt(my),
+                escape_xml(&gel.label_color),
+                fmt(img.position.x - 2.0),
+                fmt(my + font_mm * 0.34),
+                fmt(font_mm * 0.92),
+                escape_xml(&gel.label_color),
+                escape_xml(&marker.label)
+            );
+        }
     }
     out.push_str("</g>");
 }

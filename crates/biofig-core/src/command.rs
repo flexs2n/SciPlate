@@ -157,6 +157,19 @@ pub enum EditorCommand {
         font_size_pt: f64,
         uppercase: bool,
     },
+    ArrangePanelGrid {
+        artboard_id: String,
+        node_ids: Vec<String>,
+        columns: usize,
+        gutter_mm: f64,
+        margin_mm: f64,
+    },
+    UnifyFigureTypography {
+        artboard_id: String,
+        font_family: String,
+        font_size_pt: f64,
+        stroke_width_mm: f64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -514,6 +527,25 @@ impl EditorSession {
                 font_size_pt,
                 uppercase,
             } => self.apply_auto_label_panels(&artboard_id, &node_ids, font_size_pt, uppercase),
+            EditorCommand::ArrangePanelGrid {
+                artboard_id,
+                node_ids,
+                columns,
+                gutter_mm,
+                margin_mm,
+            } => self.apply_arrange_panel_grid(
+                &artboard_id,
+                &node_ids,
+                columns,
+                gutter_mm,
+                margin_mm,
+            ),
+            EditorCommand::UnifyFigureTypography {
+                artboard_id,
+                font_family,
+                font_size_pt,
+                stroke_width_mm,
+            } => self.apply_unify_typography(&artboard_id, &font_family, font_size_pt, stroke_width_mm),
         }
     }
 
@@ -801,6 +833,142 @@ impl EditorSession {
             );
         }
         true
+    }
+
+    fn apply_arrange_panel_grid(
+        &mut self,
+        artboard_id: &str,
+        requested_ids: &[String],
+        columns: usize,
+        gutter_mm: f64,
+        margin_mm: f64,
+    ) -> bool {
+        let Some((board_w, board_h, board_ids)) = self
+            .document
+            .artboards
+            .iter()
+            .find(|b| b.id == artboard_id)
+            .map(|b| (b.width_mm, b.height_mm, b.node_ids.clone()))
+        else {
+            return false;
+        };
+
+        let targets: Vec<String> = if requested_ids.len() >= 2 {
+            requested_ids.to_vec()
+        } else {
+            self.document
+                .nodes
+                .iter()
+                .filter(|n| board_ids.is_empty() || board_ids.iter().any(|id| id == n.id()))
+                .filter(|n| {
+                    matches!(
+                        n,
+                        SceneNode::Plot(_)
+                            | SceneNode::Mol3d(_)
+                            | SceneNode::Image(_)
+                            | SceneNode::Table(_)
+                            | SceneNode::Shape(_)
+                    )
+                })
+                .map(|n| n.id().to_string())
+                .collect()
+        };
+        if targets.len() < 2 {
+            return false;
+        }
+
+        let cols = columns.clamp(1, targets.len());
+        let rows = targets.len().div_ceil(cols);
+        let margin = margin_mm.clamp(4.0, 24.0);
+        let gutter = gutter_mm.clamp(2.0, 16.0);
+        let avail_w = (board_w - margin * 2.0 - gutter * (cols.saturating_sub(1)) as f64).max(20.0);
+        let avail_h = (board_h - margin * 2.0 - gutter * (rows.saturating_sub(1)) as f64).max(20.0);
+        let cell_w = avail_w / cols as f64;
+        let cell_h = avail_h / rows as f64;
+
+        for (idx, id) in targets.iter().enumerate() {
+            let r = idx / cols;
+            let c = idx % cols;
+            let target_x = margin + c as f64 * (cell_w + gutter);
+            let target_y = margin + r as f64 * (cell_h + gutter);
+            if let Some(node) = self.document.find_node_mut(id)
+                && let Some(rect) = node.bounding_box()
+            {
+                let cx_target = target_x + cell_w * 0.5;
+                let cy_target = target_y + cell_h * 0.5;
+                let cur_cx = rect.x + rect.width * 0.5;
+                let cur_cy = rect.y + rect.height * 0.5;
+                node.translate(cx_target - cur_cx, cy_target - cur_cy);
+            }
+        }
+        true
+    }
+
+    fn apply_unify_typography(
+        &mut self,
+        artboard_id: &str,
+        font_family: &str,
+        font_size_pt: f64,
+        stroke_width_mm: f64,
+    ) -> bool {
+        let board_ids: Vec<String> = self
+            .document
+            .artboards
+            .iter()
+            .find(|b| b.id == artboard_id)
+            .map(|b| b.node_ids.clone())
+            .unwrap_or_default();
+
+        let size = font_size_pt.clamp(5.0, 24.0);
+        let stroke = stroke_width_mm.clamp(0.15, 2.0);
+        let mut changed = false;
+
+        for node in &mut self.document.nodes {
+            if !board_ids.is_empty() && !board_ids.iter().any(|id| id == node.id()) {
+                continue;
+            }
+            match node {
+                SceneNode::RichText(txt) => {
+                    txt.font_family = font_family.to_string();
+                    if !txt.id.starts_with("panel_label_") {
+                        txt.font_size_pt = size;
+                    }
+                    changed = true;
+                }
+                SceneNode::CurvedText(ct) => {
+                    ct.font_family = font_family.to_string();
+                    ct.font_size_pt = size;
+                    changed = true;
+                }
+                SceneNode::Table(tbl) => {
+                    tbl.font_family = font_family.to_string();
+                    tbl.font_size_pt = (size - 1.0).max(5.5);
+                    changed = true;
+                }
+                SceneNode::Shape(shape) => {
+                    shape.stroke_width_mm = stroke;
+                    changed = true;
+                }
+                SceneNode::Connector(conn) => {
+                    conn.style.stroke_width_mm = stroke;
+                    changed = true;
+                }
+                SceneNode::VectorPath(vp) => {
+                    vp.stroke_width_mm = stroke;
+                    changed = true;
+                }
+                SceneNode::Plot(plot) => {
+                    plot.style.font_family = font_family.to_string();
+                    plot.style.font_size_pt = (size - 0.5).max(5.5);
+                    if let Some(ds) = self.document.datasets.get(&plot.dataset_ref) {
+                        plot.rebuild_from_dataset(ds);
+                    }
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        changed
     }
 
     fn apply_scissors_cut(&mut self, membrane_id: &str, click_point: PointMm) -> bool {
