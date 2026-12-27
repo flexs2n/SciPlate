@@ -91,6 +91,8 @@ pub struct DatasetTable {
     pub x_label: String,
     pub y_label: String,
     pub x_values: Vec<f64>,
+    #[serde(default)]
+    pub row_labels: Vec<String>,
     pub groups: Vec<DataGroup>,
 }
 
@@ -251,6 +253,7 @@ pub fn parse_pzfx(
         x_label,
         y_label: "Response".to_string(),
         x_values,
+        row_labels: Vec::new(),
         groups,
     })
 }
@@ -304,6 +307,36 @@ pub fn parse_prism_zip_bytes(
     ))
 }
 
+pub fn sample_rnaseq_heatmap_dataset() -> DatasetTable {
+    DatasetTable {
+        id: "rnaseq_heatmap_01".to_string(),
+        title: "Interferon RNA-Seq Expression Heatmap".to_string(),
+        source_format: "sample".to_string(),
+        kind: DatasetKind::ColumnGroups,
+        x_label: "Sample".to_string(),
+        y_label: "Gene".to_string(),
+        x_values: Vec::new(),
+        row_labels: vec![
+            "ISG15".to_string(),
+            "MYC".to_string(),
+            "IFIT1".to_string(),
+            "CCND1".to_string(),
+            "MX1".to_string(),
+            "CDK4".to_string(),
+            "STAT1".to_string(),
+            "OAS1".to_string(),
+        ],
+        groups: vec![
+            DataGroup::from_column_values("Ctrl 1", vec![2.1, 8.8, 1.9, 7.9, 2.3, 8.2, 3.0, 2.0]),
+            DataGroup::from_column_values("Ctrl 2", vec![2.4, 9.1, 2.1, 8.2, 2.0, 8.0, 2.8, 2.2]),
+            DataGroup::from_column_values("Ctrl 3", vec![1.9, 8.6, 2.0, 7.7, 2.5, 7.9, 3.1, 1.8]),
+            DataGroup::from_column_values("IFN 1", vec![9.6, 3.2, 9.2, 3.4, 8.9, 3.6, 8.5, 9.1]),
+            DataGroup::from_column_values("IFN 2", vec![10.1, 2.9, 9.5, 3.1, 9.3, 3.3, 8.8, 9.4]),
+            DataGroup::from_column_values("IFN 3", vec![9.3, 3.5, 8.9, 3.6, 9.0, 3.8, 8.3, 8.9]),
+        ],
+    }
+}
+
 pub fn sample_survival_dataset() -> DatasetTable {
     DatasetTable {
         id: "survival_km_01".to_string(),
@@ -313,6 +346,7 @@ pub fn sample_survival_dataset() -> DatasetTable {
         x_label: "Time (Days)".to_string(),
         y_label: "Survival (%)".to_string(),
         x_values: vec![10.0, 14.0, 18.0, 22.0, 26.0, 30.0, 36.0, 42.0, 50.0, 60.0],
+        row_labels: Vec::new(),
         groups: vec![
             DataGroup {
                 name: "Vehicle Control".to_string(),
@@ -359,6 +393,7 @@ pub fn sample_dose_response_dataset() -> DatasetTable {
         x_label: "Agonist [nM]".to_string(),
         y_label: "Ca²⁺ Flux (% Max)".to_string(),
         x_values: vec![0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0],
+        row_labels: Vec::new(),
         groups: vec![
             DataGroup {
                 name: "WT GPCR".to_string(),
@@ -403,6 +438,7 @@ pub fn sample_anova_groups_dataset() -> DatasetTable {
         x_label: "Condition".to_string(),
         y_label: "IFN-γ (pg/mL)".to_string(),
         x_values: Vec::new(),
+        row_labels: Vec::new(),
         groups: vec![
             DataGroup::from_column_values("Vehicle", vec![12.4, 14.1, 11.8, 13.5, 12.9, 13.8]),
             DataGroup::from_column_values("Low Dose", vec![28.6, 31.2, 27.9, 30.4, 29.1, 32.0]),
@@ -420,6 +456,7 @@ pub fn sample_michaelis_menten_dataset() -> DatasetTable {
         x_label: "Substrate [μM]".to_string(),
         y_label: "Velocity (nmol/min)".to_string(),
         x_values: vec![1.0, 2.5, 5.0, 10.0, 25.0, 50.0, 100.0, 200.0],
+        row_labels: Vec::new(),
         groups: vec![DataGroup {
             name: "Kinase WT".to_string(),
             rows: vec![
@@ -475,6 +512,7 @@ fn build_dataset_from_matrix(
                 x_label: headers[0].clone(),
                 y_label: "Response".to_string(),
                 x_values,
+                row_labels: Vec::new(),
                 groups: vec![DataGroup {
                     name: "Series 1".to_string(),
                     rows,
@@ -501,6 +539,7 @@ fn build_dataset_from_matrix(
         x_label: "Group".to_string(),
         y_label: "Value".to_string(),
         x_values: Vec::new(),
+        row_labels: Vec::new(),
         groups,
     })
 }
@@ -558,6 +597,7 @@ fn parse_prism_json_table(id: String, value: &Value) -> Result<DatasetTable, Sta
             .unwrap_or("Value")
             .to_string(),
         x_values,
+        row_labels: Vec::new(),
         groups,
     })
 }

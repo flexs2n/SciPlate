@@ -7,7 +7,7 @@ pub mod regression;
 pub use dataset::{
     DataGroup, DatasetKind, DatasetTable, parse_csv, parse_prism_zip_bytes, parse_pzfx,
     parse_xlsx_bytes, sample_anova_groups_dataset, sample_dose_response_dataset,
-    sample_michaelis_menten_dataset, sample_survival_dataset,
+    sample_michaelis_menten_dataset, sample_rnaseq_heatmap_dataset, sample_survival_dataset,
 };
 pub use error::StatsError;
 pub use hypothesis::{
@@ -220,6 +220,22 @@ mod tests {
         assert!(km_plot.svg.contains("data-series=\"CAR-T + Anti-PD-1\""));
         assert!(km_plot.summary_line.contains("Log-Rank"));
         assert!(km_plot.summary_line.contains("*"));
+
+        let violin = render_plot_svg(
+            &sample_anova_groups_dataset(),
+            PlotKind::Violin,
+            &PlotStyle::default(),
+        );
+        assert!(violin.svg.contains("data-violin=\"Vehicle\""));
+        assert!(violin.summary_line.contains("Violin KDE"));
+
+        let hm = render_plot_svg(
+            &sample_rnaseq_heatmap_dataset(),
+            PlotKind::Heatmap,
+            &PlotStyle::default(),
+        );
+        assert!(hm.svg.contains("data-heatmap-cell=\"ISG15_0\""));
+        assert!(hm.summary_line.contains("Clustered Z-Score Heatmap"));
     }
 
     fn true_ic50_log10(v: f64) -> f64 {

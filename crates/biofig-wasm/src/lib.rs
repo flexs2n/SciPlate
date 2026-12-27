@@ -23,8 +23,8 @@ use biofig_stats::{
     detect_outliers_rout, fit_4pl_dose_response, fit_linear, fit_michaelis_menten, log_rank_test,
     mann_whitney_u, one_way_anova_with_method, paired_t_test, parse_csv, parse_prism_zip_bytes,
     parse_pzfx, parse_xlsx_bytes, render_plot_svg, sample_anova_groups_dataset,
-    sample_dose_response_dataset, sample_michaelis_menten_dataset, sample_survival_dataset,
-    summarize_values, unpaired_t_test, wilcoxon_signed_rank,
+    sample_dose_response_dataset, sample_michaelis_menten_dataset, sample_rnaseq_heatmap_dataset,
+    sample_survival_dataset, summarize_values, unpaired_t_test, wilcoxon_signed_rank,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -176,6 +176,7 @@ pub fn sample_graph_datasets() -> Result<JsValue, JsValue> {
         sample_anova_groups_dataset(),
         sample_michaelis_menten_dataset(),
         sample_survival_dataset(),
+        sample_rnaseq_heatmap_dataset(),
     ];
     to_js(&list)
 }
@@ -424,6 +425,8 @@ pub fn flag_dataset_outliers(dataset_js: JsValue, method: &str) -> Result<JsValu
 fn parse_plot_kind(raw: &str) -> PlotKind {
     match raw {
         "box_whisker" => PlotKind::BoxWhisker,
+        "violin" => PlotKind::Violin,
+        "heatmap" => PlotKind::Heatmap,
         "dose_response_4pl" => PlotKind::DoseResponse4pl,
         "michaelis_menten" => PlotKind::MichaelisMenten,
         "linear_fit" => PlotKind::LinearFit,

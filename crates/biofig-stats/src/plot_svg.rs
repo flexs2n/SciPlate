@@ -13,6 +13,8 @@ use crate::regression::{fit_4pl_dose_response, fit_linear, fit_michaelis_menten}
 pub enum PlotKind {
     BarWithPoints,
     BoxWhisker,
+    Violin,
+    Heatmap,
     DoseResponse4pl,
     MichaelisMenten,
     LinearFit,
@@ -112,6 +114,26 @@ pub fn render_plot_svg(
             plot_h,
             font_mm,
         ),
+        PlotKind::Violin => render_violin_plot(
+            &mut body,
+            dataset,
+            style,
+            margin_left,
+            margin_top,
+            plot_w,
+            plot_h,
+            font_mm,
+        ),
+        PlotKind::Heatmap => render_clustered_heatmap_plot(
+            &mut body,
+            dataset,
+            style,
+            margin_left,
+            margin_top,
+            plot_w,
+            plot_h,
+            font_mm,
+        ),
         PlotKind::DoseResponse4pl | PlotKind::MichaelisMenten | PlotKind::LinearFit => {
             render_xy_plot(
                 &mut body,
@@ -137,21 +159,23 @@ pub fn render_plot_svg(
         ),
     };
 
-    let _ = write!(
-        body,
-        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>\
+    if kind != PlotKind::Heatmap {
+        let _ = write!(
+            body,
+            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>\
 <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>",
-        fmt(margin_left),
-        fmt(margin_top),
-        fmt(margin_left),
-        fmt(margin_top + plot_h),
-        escape_xml(&style.axis_color),
-        fmt(margin_left),
-        fmt(margin_top + plot_h),
-        fmt(margin_left + plot_w),
-        fmt(margin_top + plot_h),
-        escape_xml(&style.axis_color)
-    );
+            fmt(margin_left),
+            fmt(margin_top),
+            fmt(margin_left),
+            fmt(margin_top + plot_h),
+            escape_xml(&style.axis_color),
+            fmt(margin_left),
+            fmt(margin_top + plot_h),
+            fmt(margin_left + plot_w),
+            fmt(margin_top + plot_h),
+            escape_xml(&style.axis_color)
+        );
+    }
 
     let _ = write!(
         body,
@@ -685,6 +709,349 @@ fn render_kaplan_meier_plot(
         "Log-Rank χ²={:.2}, df={:.0}, p={:.4} ({})",
         lr.chi_squared, lr.df, lr.p_value, lr.stars
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_violin_plot(
+    out: &mut String,
+    dataset: &DatasetTable,
+    style: &PlotStyle,
+    left: f64,
+    top: f64,
+    plot_w: f64,
+    plot_h: f64,
+    font_mm: f64,
+) -> String {
+    let groups_vals: Vec<Vec<f64>> = dataset
+        .groups
+        .iter()
+        .map(|g| g.active_values())
+        .collect();
+    let all_vals: Vec<f64> = groups_vals.iter().flatten().copied().collect();
+    if all_vals.is_empty() {
+        return "Empty dataset".to_string();
+    }
+    let y_min_raw = all_vals.iter().copied().fold(f64::INFINITY, f64::min);
+    let y_max_raw = all_vals.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = (y_max_raw - y_min_raw).max(1.0);
+    let y_min = (y_min_raw - span * 0.14).min(0.0);
+    let y_max = y_max_raw + span * 0.22;
+    let map_y = |v: f64| top + plot_h - ((v - y_min) / (y_max - y_min).max(1e-9)) * plot_h;
+
+    draw_y_ticks(out, left, top, plot_h, y_min, y_max, font_mm, style);
+
+    let g_count = dataset.groups.len().max(1);
+    let slot_w = plot_w / g_count as f64;
+    let max_half_w = (slot_w * 0.34).min(11.0);
+
+    for (idx, group) in dataset.groups.iter().enumerate() {
+        let vals = &groups_vals[idx];
+        if vals.is_empty() {
+            continue;
+        }
+        let Ok(stat) = summarize_values(vals) else {
+            continue;
+        };
+        let cx = left + slot_w * (idx as f64 + 0.5);
+        let color = style
+            .palette
+            .get(idx % style.palette.len().max(1))
+            .map(String::as_str)
+            .unwrap_or("#2A9D8F");
+
+        let bw = (1.06 * stat.sd.max(span * 0.04) * (vals.len() as f64).powf(-0.2))
+            .max(span * 0.05);
+        let lo = (stat.min - bw * 1.4).max(y_min);
+        let hi = (stat.max + bw * 1.4).min(y_max);
+        let steps = 28usize;
+        let mut densities = Vec::with_capacity(steps + 1);
+        let mut max_d = 1e-12_f64;
+        for s in 0..=steps {
+            let yv = lo + (hi - lo) * (s as f64 / steps as f64);
+            let mut sum = 0.0;
+            for &v in vals {
+                let u = (yv - v) / bw;
+                sum += (-0.5 * u * u).exp();
+            }
+            let d = sum / (vals.len() as f64 * bw);
+            max_d = max_d.max(d);
+            densities.push((yv, d));
+        }
+
+        let mut path_d = String::new();
+        for (i, &(yv, d)) in densities.iter().enumerate() {
+            let half = (d / max_d) * max_half_w;
+            let cmd = if i == 0 { "M" } else { "L" };
+            let _ = write!(path_d, "{}{} {}", cmd, fmt(cx + half), fmt(map_y(yv)));
+        }
+        for &(yv, d) in densities.iter().rev() {
+            let half = (d / max_d) * max_half_w;
+            let _ = write!(path_d, "L{} {}", fmt(cx - half), fmt(map_y(yv)));
+        }
+        path_d.push('Z');
+        let _ = write!(
+            out,
+            "<path data-violin=\"{}\" d=\"{}\" fill=\"{}\" fill-opacity=\"0.32\" stroke=\"{}\" stroke-width=\"0.42\"/>",
+            escape_xml(&group.name),
+            path_d,
+            escape_xml(color),
+            escape_xml(color)
+        );
+
+        let y_q1 = map_y(stat.q1);
+        let y_q3 = map_y(stat.q3);
+        let y_med = map_y(stat.median);
+        let _ = write!(
+            out,
+            "<rect x=\"{}\" y=\"{}\" width=\"2.0\" height=\"{}\" rx=\"0.5\" fill=\"{}\" fill-opacity=\"0.85\"/>\
+<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#FFFFFF\" stroke-width=\"0.55\"/>",
+            fmt(cx - 1.0),
+            fmt(y_q3),
+            fmt((y_q1 - y_q3).abs().max(0.6)),
+            escape_xml(&style.axis_color),
+            fmt(cx - 1.2),
+            fmt(y_med),
+            fmt(cx + 1.2),
+            fmt(y_med)
+        );
+
+        if style.show_individual_points {
+            for (p_idx, &v) in vals.iter().enumerate() {
+                let jitter = ((p_idx as f64 * 1.618).fract() - 0.5) * max_half_w * 0.7;
+                let _ = write!(
+                    out,
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"0.72\" fill=\"{}\" stroke=\"#FFFFFF\" stroke-width=\"0.2\"/>",
+                    fmt(cx + jitter),
+                    fmt(map_y(v)),
+                    escape_xml(&style.axis_color)
+                );
+            }
+        }
+
+        let _ = write!(
+            out,
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">{}</text>",
+            fmt(cx),
+            fmt(top + plot_h + 3.6),
+            escape_xml(&style.font_family),
+            fmt(font_mm * 0.85),
+            escape_xml(&style.axis_color),
+            escape_xml(&group.name)
+        );
+    }
+
+    let labels: Vec<String> = dataset.groups.iter().map(|g| g.name.clone()).collect();
+    if let Ok(anova) = one_way_anova(&labels, &groups_vals, None) {
+        format!(
+            "Violin KDE · One-way ANOVA F({:.0},{:.0})={:.2}, p={:.4} ({})",
+            anova.df_between, anova.df_within, anova.f_statistic, anova.p_value, anova.stars
+        )
+    } else {
+        format!("Violin KDE ({} groups)", g_count)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_clustered_heatmap_plot(
+    out: &mut String,
+    dataset: &DatasetTable,
+    style: &PlotStyle,
+    left: f64,
+    top: f64,
+    plot_w: f64,
+    plot_h: f64,
+    font_mm: f64,
+) -> String {
+    let n_cols = dataset.groups.len();
+    let n_rows = dataset
+        .groups
+        .iter()
+        .map(|g| g.rows.len())
+        .max()
+        .unwrap_or(0);
+    if n_cols == 0 || n_rows == 0 {
+        return "Empty heatmap matrix".to_string();
+    }
+
+    let mut raw_matrix = vec![vec![0.0_f64; n_cols]; n_rows];
+    for (c, group) in dataset.groups.iter().enumerate() {
+        for (r, row_slot) in raw_matrix.iter_mut().enumerate().take(n_rows) {
+            let vals = group.row_active_values(r);
+            row_slot[c] = if vals.is_empty() {
+                0.0
+            } else {
+                vals.iter().sum::<f64>() / vals.len() as f64
+            };
+        }
+    }
+
+    let mut z_matrix = vec![vec![0.0_f64; n_cols]; n_rows];
+    for r in 0..n_rows {
+        let mean = raw_matrix[r].iter().sum::<f64>() / n_cols as f64;
+        let var = raw_matrix[r]
+            .iter()
+            .map(|v| (v - mean).powi(2))
+            .sum::<f64>()
+            / n_cols.max(1) as f64;
+        let sd = var.sqrt().max(1e-6);
+        for c in 0..n_cols {
+            z_matrix[r][c] = ((raw_matrix[r][c] - mean) / sd).clamp(-2.0, 2.0);
+        }
+    }
+
+    let row_order = hierarchical_cluster_order(&z_matrix);
+    let dendro_w = 5.0;
+    let bar_w = 4.0;
+    let grid_left = left + dendro_w + 1.5;
+    let grid_w = (plot_w - dendro_w - bar_w - 4.0).max(16.0);
+    let grid_h = (plot_h - 4.0).max(12.0);
+    let cell_w = grid_w / n_cols as f64;
+    let cell_h = grid_h / n_rows as f64;
+
+    for (display_r, &orig_r) in row_order.iter().enumerate() {
+        let y = top + display_r as f64 * cell_h;
+        let row_label = dataset
+            .row_labels
+            .get(orig_r)
+            .cloned()
+            .unwrap_or_else(|| format!("R{}", orig_r + 1));
+
+        let _ = write!(
+            out,
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"end\" font-family=\"{}, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
+            fmt(left + dendro_w - 0.8),
+            fmt(y + cell_h * 0.5 + font_mm * 0.3),
+            escape_xml(&style.font_family),
+            fmt((font_mm * 0.78).min(cell_h * 0.78)),
+            escape_xml(&style.axis_color),
+            escape_xml(&row_label)
+        );
+
+        for (c, &z_val) in z_matrix[orig_r].iter().enumerate().take(n_cols) {
+            let x = grid_left + c as f64 * cell_w;
+            let fill = diverging_z_color(z_val);
+            let _ = write!(
+                out,
+                "<rect data-heatmap-cell=\"{}_{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\" stroke=\"#FFFFFF\" stroke-width=\"0.22\"/>",
+                escape_xml(&row_label),
+                c,
+                fmt(x),
+                fmt(y),
+                fmt(cell_w),
+                fmt(cell_h),
+                fill
+            );
+        }
+    }
+
+    for (c, group) in dataset.groups.iter().enumerate() {
+        let cx = grid_left + (c as f64 + 0.5) * cell_w;
+        let _ = write!(
+            out,
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">{}</text>",
+            fmt(cx),
+            fmt(top + grid_h + 3.2),
+            escape_xml(&style.font_family),
+            fmt((font_mm * 0.74).min(cell_w * 0.45)),
+            escape_xml(&style.axis_color),
+            escape_xml(&group.name)
+        );
+    }
+
+    let cb_x = grid_left + grid_w + 1.8;
+    let cb_steps = 16usize;
+    let step_h = grid_h / cb_steps as f64;
+    for s in 0..cb_steps {
+        let z = 2.0 - 4.0 * (s as f64 / (cb_steps - 1) as f64);
+        let _ = write!(
+            out,
+            "<rect x=\"{}\" y=\"{}\" width=\"2.2\" height=\"{}\" fill=\"{}\"/>",
+            fmt(cb_x),
+            fmt(top + s as f64 * step_h),
+            fmt(step_h + 0.1),
+            diverging_z_color(z)
+        );
+    }
+    let _ = write!(
+        out,
+        "<text x=\"{}\" y=\"{}\" text-anchor=\"start\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">+2</text>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"start\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">-2</text>",
+        fmt(cb_x + 2.6),
+        fmt(top + font_mm * 0.7),
+        escape_xml(&style.font_family),
+        fmt(font_mm * 0.65),
+        escape_xml(&style.axis_color),
+        fmt(cb_x + 2.6),
+        fmt(top + grid_h),
+        escape_xml(&style.font_family),
+        fmt(font_mm * 0.65),
+        escape_xml(&style.axis_color)
+    );
+
+    format!(
+        "Clustered Z-Score Heatmap ({} rows × {} samples, UPGMA Euclidean)",
+        n_rows, n_cols
+    )
+}
+
+fn hierarchical_cluster_order(rows: &[Vec<f64>]) -> Vec<usize> {
+    let n = rows.len();
+    if n <= 1 {
+        return (0..n).collect();
+    }
+    let mut clusters: Vec<Vec<usize>> = (0..n).map(|i| vec![i]).collect();
+    while clusters.len() > 1 {
+        let mut best_i = 0;
+        let mut best_j = 1;
+        let mut best_dist = f64::INFINITY;
+        for i in 0..clusters.len() {
+            for j in (i + 1)..clusters.len() {
+                let mut sum = 0.0;
+                let mut cnt = 0usize;
+                for &a in &clusters[i] {
+                    for &b in &clusters[j] {
+                        let d: f64 = rows[a]
+                            .iter()
+                            .zip(rows[b].iter())
+                            .map(|(x, y)| (x - y).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        sum += d;
+                        cnt += 1;
+                    }
+                }
+                let avg = sum / cnt.max(1) as f64;
+                if avg < best_dist {
+                    best_dist = avg;
+                    best_i = i;
+                    best_j = j;
+                }
+            }
+        }
+        let merged = clusters.remove(best_j);
+        clusters[best_i].extend(merged);
+    }
+    clusters.into_iter().next().unwrap_or_default()
+}
+
+fn diverging_z_color(z: f64) -> String {
+    let t = (z.clamp(-2.0, 2.0) + 2.0) / 4.0;
+    let (r, g, b) = if t < 0.5 {
+        let u = t * 2.0;
+        (
+            (33.0 + (247.0 - 33.0) * u).round() as u8,
+            (102.0 + (247.0 - 102.0) * u).round() as u8,
+            (172.0 + (247.0 - 172.0) * u).round() as u8,
+        )
+    } else {
+        let u = (t - 0.5) * 2.0;
+        (
+            (247.0 + (178.0 - 247.0) * u).round() as u8,
+            (247.0 + (24.0 - 247.0) * u).round() as u8,
+            (247.0 + (43.0 - 247.0) * u).round() as u8,
+        )
+    };
+    format!("#{:02X}{:02X}{:02X}", r, g, b)
 }
 
 #[allow(clippy::too_many_arguments)]
