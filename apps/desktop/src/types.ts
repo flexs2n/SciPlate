@@ -168,7 +168,8 @@ export type PlotKind =
   | 'box_whisker'
   | 'dose_response_4pl'
   | 'michaelis_menten'
-  | 'linear_fit';
+  | 'linear_fit'
+  | 'kaplan_meier';
 
 export interface PlotStyle {
   width_mm: number;
@@ -218,8 +219,20 @@ export interface GraphAnalysisResult {
     p_value: number;
     stars: string;
   } | null;
+  paired_t_test?: {
+    t_statistic: number;
+    df: number;
+    p_value: number;
+    stars: string;
+  } | null;
   mann_whitney: {
     u_statistic: number;
+    z_score: number;
+    p_value: number;
+    stars: string;
+  } | null;
+  wilcoxon?: {
+    w_statistic: number;
     z_score: number;
     p_value: number;
     stars: string;
@@ -239,6 +252,16 @@ export interface GraphAnalysisResult {
       p_value: number;
       stars: string;
       method: string;
+    }>;
+  } | null;
+  log_rank?: {
+    chi_squared: number;
+    df: number;
+    p_value: number;
+    stars: string;
+    curves: Array<{
+      label: string;
+      median_survival: number | null;
     }>;
   } | null;
   four_pl: {
@@ -408,6 +431,50 @@ export interface ExplodedBrushNode {
   lipids: ExplodedLipid[];
 }
 
+export interface ScaleBarSpec {
+  enabled: boolean;
+  label: string;
+  bar_width_fraction: number;
+  color: string;
+  show_backdrop: boolean;
+}
+
+export interface ImageCrop {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export interface ImageNode {
+  node_type: 'image';
+  id: string;
+  name: string;
+  data_uri: string;
+  position: PointMm;
+  width_mm: number;
+  height_mm: number;
+  rotation_rad: number;
+  opacity: number;
+  brightness: number;
+  contrast: number;
+  crop: ImageCrop;
+  scale_bar: ScaleBarSpec | null;
+}
+
+export interface VectorPathNode {
+  node_type: 'vector_path';
+  id: string;
+  name: string;
+  path: BezierPath;
+  stroke_color: string;
+  stroke_width_mm: number;
+  fill_color: string | null;
+  dashed: boolean;
+  end_arrow: string;
+  opacity: number;
+}
+
 export type SceneNode =
   | MembraneNode
   | ParametricBrushNode
@@ -415,6 +482,8 @@ export type SceneNode =
   | IconNode
   | Mol3dNode
   | PlotNode
+  | ImageNode
+  | VectorPathNode
   | ConnectorNode
   | AntibodyNode
   | RichTextNode
@@ -635,6 +704,8 @@ export type StudioTool =
   | 'draw_rna'
   | 'draw_vessel'
   | 'draw_cells'
+  | 'draw_pen'
+  | 'draw_curved_text'
   | 'add_antibody'
   | 'add_text'
   | 'add_table';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  analyze_dataset_stats,
+  analyze_dataset_stats_with_options,
   flag_dataset_outliers,
   parse_graph_csv,
   parse_graph_prism,
@@ -52,7 +52,11 @@ const PALETTE_PRESETS: Record<string, string[]> = {
 
 function defaultPlotKindForDataset(ds: DatasetTable): PlotKind {
   if (ds.kind === 'xy_replicates') {
-    return ds.title.toLowerCase().includes('michaelis') ? 'michaelis_menten' : 'dose_response_4pl';
+    const lower = ds.title.toLowerCase();
+    if (lower.includes('survival') || lower.includes('kaplan')) {
+      return 'kaplan_meier';
+    }
+    return lower.includes('michaelis') ? 'michaelis_menten' : 'dose_response_4pl';
   }
   return 'bar_with_points';
 }
@@ -78,18 +82,39 @@ export function GraphingStudioModal({
     ...(initialPlot?.style ?? {}),
   }));
   const [analysis, setAnalysis] = useState<GraphAnalysisResult | null>(null);
+  const [pairedMode, setPairedMode] = useState(false);
+  const [postHocMethod, setPostHocMethod] = useState<'tukey' | 'dunnett' | 'sidak'>('tukey');
+  const [controlGroupIdx, setControlGroupIdx] = useState(0);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     try {
-      const result = analyze_dataset_stats(dataset, plotKind, style) as GraphAnalysisResult;
+      const result = analyze_dataset_stats_with_options(dataset, plotKind, style, {
+        paired: pairedMode,
+        post_hoc_method: postHocMethod,
+        control_group_index: controlGroupIdx,
+      }) as GraphAnalysisResult;
       setAnalysis(result);
       setErrorText(null);
     } catch (err) {
       setErrorText(String(err));
     }
-  }, [dataset, plotKind, style]);
+  }, [controlGroupIdx, dataset, pairedMode, plotKind, postHocMethod, style]);
+
+  const handleDownloadStandaloneSvg = () => {
+    if (!analysis) {
+      return;
+    }
+    const blob = new Blob([analysis.svg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${dataset.id}_${plotKind}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusNote('Downloaded standalone publication SVG');
+  };
 
   const handleLoadSample = (sample: DatasetTable) => {
     const cloned = structuredClone(sample);
@@ -376,9 +401,39 @@ export function GraphingStudioModal({
                 </div>
 
                 {analysis.anova && analysis.anova.post_hoc.length > 0 && (
-                  <div className="space-y-1 border-t border-slate-800 pt-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      {analysis.anova.post_hoc[0].method} Post-Hoc
+                  <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        {analysis.anova.post_hoc[0].method} Post-Hoc
+                      </span>
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <select
+                          data-testid="posthoc-method-select"
+                          value={postHocMethod}
+                          onChange={(e) =>
+                            setPostHocMethod(e.target.value as 'tukey' | 'dunnett' | 'sidak')
+                          }
+                          className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-200"
+                        >
+                          <option value="tukey">Tukey HSD</option>
+                          <option value="dunnett">Dunnett vs Control</option>
+                          <option value="sidak">Šidák</option>
+                        </select>
+                        {postHocMethod === 'dunnett' && (
+                          <select
+                            data-testid="dunnett-control-select"
+                            value={controlGroupIdx}
+                            onChange={(e) => setControlGroupIdx(Number(e.target.value))}
+                            className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-200"
+                          >
+                            {dataset.groups.map((g, idx) => (
+                              <option key={g.name} value={idx}>
+                                Ctrl: {g.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {analysis.anova.post_hoc.map((pair, idx) => (
@@ -394,12 +449,58 @@ export function GraphingStudioModal({
                 )}
 
                 {analysis.t_test && (
-                  <div className="border-t border-slate-800 pt-2 font-mono text-[11px] text-slate-300">
-                    Welch t={analysis.t_test.t_statistic.toFixed(3)}, df={analysis.t_test.df.toFixed(1)}, p=
-                    {analysis.t_test.p_value.toExponential(2)} ({analysis.t_test.stars})
-                    {analysis.mann_whitney
-                      ? ` · Mann-Whitney U=${analysis.mann_whitney.u_statistic.toFixed(1)}, p=${analysis.mann_whitney.p_value.toExponential(2)}`
-                      : ''}
+                  <div className="space-y-1 border-t border-slate-800 pt-2 font-mono text-[11px] text-slate-300">
+                    <div className="flex items-center justify-between">
+                      <span>
+                        Welch t={analysis.t_test.t_statistic.toFixed(3)}, df={analysis.t_test.df.toFixed(1)}, p=
+                        {analysis.t_test.p_value.toExponential(2)} ({analysis.t_test.stars})
+                      </span>
+                      <label className="flex items-center gap-1 font-sans text-sky-300">
+                        <input
+                          type="checkbox"
+                          data-testid="toggle-paired-stats"
+                          checked={pairedMode}
+                          onChange={(e) => setPairedMode(e.target.checked)}
+                        />
+                        Paired / Wilcoxon
+                      </label>
+                    </div>
+                    {analysis.mann_whitney && (
+                      <div>
+                        Mann-Whitney U={analysis.mann_whitney.u_statistic.toFixed(1)}, p=
+                        {analysis.mann_whitney.p_value.toExponential(2)} ({analysis.mann_whitney.stars})
+                      </div>
+                    )}
+                    {pairedMode && analysis.paired_t_test && (
+                      <div className="text-teal-300">
+                        Paired t={analysis.paired_t_test.t_statistic.toFixed(3)}, df=
+                        {analysis.paired_t_test.df.toFixed(0)}, p=
+                        {analysis.paired_t_test.p_value.toExponential(2)} ({analysis.paired_t_test.stars})
+                        {analysis.wilcoxon
+                          ? ` · Wilcoxon W=${analysis.wilcoxon.w_statistic.toFixed(1)}, p=${analysis.wilcoxon.p_value.toExponential(2)} (${analysis.wilcoxon.stars})`
+                          : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {analysis.log_rank && (
+                  <div className="space-y-1 border-t border-slate-800 pt-2 font-mono text-[11px] text-emerald-300">
+                    <div>
+                      Mantel-Cox Log-Rank χ²={analysis.log_rank.chi_squared.toFixed(2)}, df=
+                      {analysis.log_rank.df.toFixed(0)}, p={analysis.log_rank.p_value.toExponential(2)} (
+                      {analysis.log_rank.stars})
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-slate-300">
+                      {analysis.log_rank.curves.map((c) => (
+                        <span key={c.label}>
+                          {c.label}: median=
+                          {typeof c.median_survival === 'number'
+                            ? c.median_survival.toFixed(1)
+                            : 'NR'}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 )}
 
@@ -449,6 +550,7 @@ export function GraphingStudioModal({
                   ['dose_response_4pl', '4PL Dose-Response'],
                   ['michaelis_menten', 'Michaelis-Menten'],
                   ['linear_fit', 'Linear Fit'],
+                  ['kaplan_meier', 'Kaplan-Meier'],
                 ] as const
               ).map(([kind, label]) => (
                 <button
@@ -532,6 +634,15 @@ export function GraphingStudioModal({
             <div className="mt-auto flex items-center justify-between border-t border-slate-800 pt-3 text-xs">
               <span className="text-slate-400">{statusNote ?? 'Edit any cell for instant WASM recalculation'}</span>
               <div className="flex gap-2">
+                <button
+                  type="button"
+                  data-testid="btn-download-plot-svg"
+                  disabled={!analysis}
+                  onClick={handleDownloadStandaloneSvg}
+                  className="rounded border border-sky-500/40 bg-sky-500/20 px-3 py-1.5 font-medium text-sky-200 hover:bg-sky-500/30 disabled:opacity-40"
+                >
+                  Download SVG
+                </button>
                 <button
                   type="button"
                   onClick={onClose}

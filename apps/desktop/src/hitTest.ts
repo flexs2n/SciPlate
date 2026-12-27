@@ -283,11 +283,16 @@ export function hitTestMarquee(
 export function hitTestControlHandle(
   doc: BiofigDocument,
   point: PointMm,
-  radiusMm: number
+  radiusMm: number,
+  selectedIds?: string[]
 ): ControlHandleHit | null {
   const r2 = radiusMm * radiusMm;
+  const sel = new Set(selectedIds ?? []);
   for (const node of doc.nodes) {
-    if (node.node_type !== 'membrane') {
+    const isMembrane = node.node_type === 'membrane';
+    const isEditablePath =
+      (node.node_type === 'vector_path' || node.node_type === 'curved_text') && sel.has(node.id);
+    if (!isMembrane && !isEditablePath) {
       continue;
     }
     for (let s = 0; s < node.path.segments.length; s++) {

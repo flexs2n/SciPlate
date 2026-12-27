@@ -8,6 +8,7 @@ import {
   type CurvedTextNode,
   type ExplodedBrushNode,
   type IconNode,
+  type ImageNode,
   type MembraneNode,
   type Mol3dNode,
   type ParametricBrushNode,
@@ -20,6 +21,7 @@ import {
   type SnapGuide,
   type StudioTool,
   type TableNode,
+  type VectorPathNode,
 } from './types';
 import { ROTATE_HANDLE_OFFSET_MM } from './hitTest';
 
@@ -163,6 +165,12 @@ export function renderStudioDocument(
         break;
       case 'plot':
         drawPlot(ctx, node, options.iconImages);
+        break;
+      case 'image':
+        drawImageNode(ctx, node, options.iconImages);
+        break;
+      case 'vector_path':
+        drawVectorPath(ctx, node);
         break;
       case 'protein':
         drawProtein(ctx, node);
@@ -322,7 +330,12 @@ export function renderStudioDocument(
   if (options.showHandles) {
     for (const node of nodesToDraw) {
       if (node.node_type === 'membrane') {
-        drawMembraneHandles(ctx, node);
+        drawPathHandles(ctx, node.path.segments);
+      } else if (
+        (node.node_type === 'vector_path' || node.node_type === 'curved_text') &&
+        options.selectedIds.has(node.id)
+      ) {
+        drawPathHandles(ctx, node.path.segments);
       }
     }
   }
@@ -1137,20 +1150,163 @@ function drawTable(ctx: CanvasRenderingContext2D, table: TableNode): void {
   ctx.restore();
 }
 
-function drawMembraneHandles(ctx: CanvasRenderingContext2D, membrane: MembraneNode): void {
+function drawImageNode(
+  ctx: CanvasRenderingContext2D,
+  imgNode: ImageNode,
+  iconImages: Map<string, HTMLImageElement>
+): void {
+  const img = iconImages.get(imgNode.id);
+  const cx = imgNode.position.x + imgNode.width_mm * 0.5;
+  const cy = imgNode.position.y + imgNode.height_mm * 0.5;
+  ctx.save();
+  ctx.globalAlpha = imgNode.opacity;
+  ctx.translate(cx, cy);
+  ctx.rotate(imgNode.rotation_rad);
+  ctx.translate(-cx, -cy);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(imgNode.position.x, imgNode.position.y, imgNode.width_mm, imgNode.height_mm);
+  ctx.clip();
+
+  if (Math.abs(imgNode.brightness - 1) > 0.01 || Math.abs(imgNode.contrast - 1) > 0.01) {
+    ctx.filter = `brightness(${imgNode.brightness.toFixed(2)}) contrast(${imgNode.contrast.toFixed(2)})`;
+  }
+
+  const cl = Math.max(0, Math.min(0.45, imgNode.crop?.left ?? 0));
+  const cr = Math.max(0, Math.min(0.45, imgNode.crop?.right ?? 0));
+  const ct = Math.max(0, Math.min(0.45, imgNode.crop?.top ?? 0));
+  const cb = Math.max(0, Math.min(0.45, imgNode.crop?.bottom ?? 0));
+  const visW = Math.max(0.1, 1 - cl - cr);
+  const visH = Math.max(0.1, 1 - ct - cb);
+  const fullW = imgNode.width_mm / visW;
+  const fullH = imgNode.height_mm / visH;
+
+  if (img && img.complete && img.naturalWidth > 0) {
+    ctx.drawImage(
+      img,
+      imgNode.position.x - cl * fullW,
+      imgNode.position.y - ct * fullH,
+      fullW,
+      fullH
+    );
+  } else {
+    ctx.fillStyle = '#1E293B';
+    ctx.fillRect(imgNode.position.x, imgNode.position.y, imgNode.width_mm, imgNode.height_mm);
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = '#64748B';
+  ctx.lineWidth = 0.25;
+  ctx.strokeRect(imgNode.position.x, imgNode.position.y, imgNode.width_mm, imgNode.height_mm);
+
+  if (imgNode.scale_bar?.enabled) {
+    const sb = imgNode.scale_bar;
+    const barW = Math.max(4, imgNode.width_mm * Math.max(0.06, Math.min(0.6, sb.bar_width_fraction)));
+    const barH = Math.max(0.7, Math.min(1.8, imgNode.height_mm * 0.025));
+    const pad = Math.max(1.8, Math.min(4.0, imgNode.width_mm * 0.05));
+    const bx = imgNode.position.x + imgNode.width_mm - pad - barW;
+    const by = imgNode.position.y + imgNode.height_mm - pad - barH;
+    const fontMm = Math.max(2.0, Math.min(3.6, imgNode.height_mm * 0.07));
+    if (sb.show_backdrop) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
+      ctx.beginPath();
+      ctx.roundRect(bx - 1.4, by - fontMm - 1.6, barW + 2.8, barH + fontMm + 2.8, 0.8);
+      ctx.fill();
+    }
+    ctx.fillStyle = sb.color;
+    ctx.fillRect(bx, by, barW, barH);
+    ctx.font = `700 ${fontMm}px "Liberation Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(sb.label, bx + barW * 0.5, by - 0.9);
+  }
+
+  ctx.restore();
+}
+
+function drawVectorPath(ctx: CanvasRenderingContext2D, vp: VectorPathNode): void {
+  if (vp.path.segments.length === 0) {
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = vp.opacity;
+  ctx.beginPath();
+  const first = vp.path.segments[0];
+  ctx.moveTo(first.p0.x, first.p0.y);
+  for (const seg of vp.path.segments) {
+    ctx.bezierCurveTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
+  }
+  if (vp.path.closed) {
+    ctx.closePath();
+  }
+  if (vp.fill_color) {
+    ctx.fillStyle = vp.fill_color;
+    ctx.fill();
+  }
+  ctx.strokeStyle = vp.stroke_color;
+  ctx.lineWidth = vp.stroke_width_mm;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (vp.dashed) {
+    ctx.setLineDash([2.2, 1.4]);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (!vp.path.closed && vp.end_arrow !== 'none') {
+    const last = vp.path.segments[vp.path.segments.length - 1];
+    let dx = last.p3.x - last.p2.x;
+    let dy = last.p3.y - last.p2.y;
+    let len = Math.hypot(dx, dy);
+    if (len < 1e-4) {
+      dx = last.p3.x - last.p0.x;
+      dy = last.p3.y - last.p0.y;
+      len = Math.hypot(dx, dy);
+    }
+    if (len > 1e-4) {
+      const ux = dx / len;
+      const uy = dy / len;
+      const px = -uy;
+      const py = ux;
+      if (vp.end_arrow === 'inhibition_t_bar') {
+        ctx.beginPath();
+        ctx.moveTo(last.p3.x + px * 2.2, last.p3.y + py * 2.2);
+        ctx.lineTo(last.p3.x - px * 2.2, last.p3.y - py * 2.2);
+        ctx.lineWidth = Math.max(0.55, vp.stroke_width_mm * 1.3);
+        ctx.stroke();
+      } else {
+        const bx = last.p3.x - ux * 2.8;
+        const by = last.p3.y - uy * 2.8;
+        ctx.beginPath();
+        ctx.moveTo(last.p3.x, last.p3.y);
+        ctx.lineTo(bx + px * 1.4, by + py * 1.4);
+        ctx.lineTo(bx - px * 1.4, by - py * 1.4);
+        ctx.closePath();
+        ctx.fillStyle = vp.stroke_color;
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawPathHandles(
+  ctx: CanvasRenderingContext2D,
+  segments: MembraneNode['path']['segments']
+): void {
   ctx.save();
   ctx.strokeStyle = '#0EA5E9';
   ctx.lineWidth = 0.24;
   ctx.setLineDash([1.2, 0.9]);
   ctx.beginPath();
-  for (const seg of membrane.path.segments) {
+  for (const seg of segments) {
     ctx.moveTo(seg.p0.x, seg.p0.y);
     ctx.bezierCurveTo(seg.p1.x, seg.p1.y, seg.p2.x, seg.p2.y, seg.p3.x, seg.p3.y);
   }
   ctx.stroke();
   ctx.setLineDash([]);
 
-  for (const seg of membrane.path.segments) {
+  for (const seg of segments) {
     ctx.beginPath();
     ctx.strokeStyle = '#94A3B8';
     ctx.lineWidth = 0.2;

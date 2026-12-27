@@ -179,6 +179,35 @@ export function App() {
 
   const [iconQuery, setIconQuery] = useState('');
   const [icons, setIcons] = useState<IconRecord[]>([]);
+  const [favoriteIconIds, setFavoriteIconIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('sciplate_fav_icons');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [recentIcons, setRecentIcons] = useState<IconRecord[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('sciplate_recent_icons');
+      return raw ? (JSON.parse(raw) as IconRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [customBrandKit, setCustomBrandKit] = useState<BrandKitTheme>({
+    name: 'Custom Lab Theme',
+    palette_slug: 'nature',
+    primary_color: '#2A9D8F',
+    secondary_color: '#457B9D',
+    accent_color: '#E76F51',
+    stroke_color: '#1D3557',
+    font_family: 'Liberation Sans',
+    primary_stroke_mm: 0.35,
+    detail_stroke_mm: 0.18,
+  });
+  const [brandEditorOpen, setBrandEditorOpen] = useState(false);
+  const [recoveryJson, setRecoveryJson] = useState<string | null>(null);
   const [packStatus, setPackStatus] = useState<IconPackStatus | null>(null);
   const [installingPack, setInstallingPack] = useState(false);
   const [packProgressMsg, setPackProgressMsg] = useState<string | null>(null);
@@ -211,6 +240,18 @@ export function App() {
         const img = new Image();
         img.onload = onLoaded;
         img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(node.cached_svg)}`;
+        iconImagesRef.current.set(node.id, img);
+        continue;
+      }
+      if (node.node_type === 'image') {
+        const fp = `image:${node.data_uri.length}:${node.data_uri.slice(0, 32)}`;
+        if (iconFingerprintsRef.current.get(node.id) === fp) {
+          continue;
+        }
+        iconFingerprintsRef.current.set(node.id, fp);
+        const img = new Image();
+        img.onload = onLoaded;
+        img.src = node.data_uri;
         iconImagesRef.current.set(node.id, img);
         continue;
       }
@@ -415,7 +456,36 @@ export function App() {
       return;
     }
     getIconPackStatus().then(setPackStatus).catch(() => void 0);
+    try {
+      const saved = window.localStorage.getItem('sciplate_autosave_v2');
+      if (saved && saved.length > 100) {
+        setRecoveryJson(saved);
+      }
+    } catch {
+      void 0;
+    }
   }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !doc || !canUndo) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const editor = editorRef.current;
+      if (!editor) {
+        return;
+      }
+      try {
+        const json = editor.export_canonical_json();
+        if (json.length < 1_500_000) {
+          window.localStorage.setItem('sciplate_autosave_v2', json);
+        }
+      } catch {
+        void 0;
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [canUndo, doc, ready]);
 
   const handleInstallFullIconPack = async () => {
     if (!doc) {
@@ -620,6 +690,8 @@ export function App() {
           setTool('eraser');
         } else if (lower === 't') {
           setTool('add_text');
+        } else if (lower === 'p') {
+          setTool('draw_pen');
         } else if (event.key === '0') {
           resetViewport();
         }
@@ -768,7 +840,49 @@ export function App() {
       };
     }
 
-    if (drawTool === 'draw_membrane') {
+    if (drawTool === 'draw_pen') {
+      const id = nextId('path');
+      execute(
+        {
+          command: 'add_node',
+          artboard_id: boardId,
+          node: {
+            node_type: 'vector_path',
+            id,
+            name: 'Vector Path',
+            path: fittedPath,
+            stroke_color: '#1D3557',
+            stroke_width_mm: 0.5,
+            fill_color: null,
+            dashed: false,
+            end_arrow: 'activation_arrow',
+            opacity: 1.0,
+          },
+        },
+        `Drew smooth Bezier vector path (${id})`
+      );
+      setSelectedIds([id]);
+    } else if (drawTool === 'draw_curved_text') {
+      const id = nextId('curved_text');
+      execute(
+        {
+          command: 'add_node',
+          artboard_id: boardId,
+          node: {
+            node_type: 'curved_text',
+            id,
+            path: { ...fittedPath, closed: false },
+            text: 'Curved Pathway Label',
+            font_family: 'Liberation Sans',
+            font_size_pt: 8.0,
+            color: '#1D3557',
+            letter_spacing_mm: 0.15,
+          },
+        },
+        `Added curved text along path (${id})`
+      );
+      setSelectedIds([id]);
+    } else if (drawTool === 'draw_membrane') {
       const id = nextId('membrane');
       execute(
         {
@@ -963,7 +1077,7 @@ export function App() {
     }
 
     if (showHandles) {
-      const handleHit = hitTestControlHandle(doc, pt, 3.0);
+      const handleHit = hitTestControlHandle(doc, pt, 3.0, selectedIds);
       if (handleHit) {
         editor.begin_interactive_gesture();
         dragRef.current = { kind: 'handle', hit: handleHit };
@@ -1099,7 +1213,7 @@ export function App() {
       };
       refreshView();
     } else if (drag.kind === 'handle') {
-      editor.move_membrane_control_point(
+      editor.move_path_control_point(
         drag.hit.membraneId,
         drag.hit.segmentIndex,
         drag.hit.pointIndex,
@@ -1419,6 +1533,103 @@ export function App() {
       `Inserted normalized icon "${record.name}" (${record.spdx})`
     );
     setSelectedIds([iconId]);
+    setRecentIcons((prev) => {
+      const next = [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 8);
+      try {
+        window.localStorage.setItem('sciplate_recent_icons', JSON.stringify(next));
+      } catch {
+        void 0;
+      }
+      return next;
+    });
+  };
+
+  const toggleFavoriteIcon = (iconId: string) => {
+    setFavoriteIconIds((prev) => {
+      const next = prev.includes(iconId)
+        ? prev.filter((id) => id !== iconId)
+        : [iconId, ...prev].slice(0, 40);
+      try {
+        window.localStorage.setItem('sciplate_fav_icons', JSON.stringify(next));
+      } catch {
+        void 0;
+      }
+      return next;
+    });
+  };
+
+  const importImageFileAt = async (file: File, position: PointMm) => {
+    if (!doc) {
+      return;
+    }
+    const dataUri = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error ?? new Error('Image read failed'));
+      reader.readAsDataURL(file);
+    });
+    const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+      const probe = new Image();
+      probe.onload = () => resolve({ w: probe.naturalWidth || 400, h: probe.naturalHeight || 300 });
+      probe.onerror = () => resolve({ w: 400, h: 300 });
+      probe.src = dataUri;
+    });
+    const widthMm = 54;
+    const heightMm = Math.max(20, Math.min(72, widthMm * (dims.h / Math.max(1, dims.w))));
+    const id = nextId('img');
+    execute(
+      {
+        command: 'add_node',
+        artboard_id: activeArtboardId || doc.artboards[0]?.id || 'board_1',
+        node: {
+          node_type: 'image',
+          id,
+          name: file.name,
+          data_uri: dataUri,
+          position: { x: Math.max(4, position.x - widthMm * 0.5), y: Math.max(4, position.y - heightMm * 0.5) },
+          width_mm: widthMm,
+          height_mm: heightMm,
+          rotation_rad: 0,
+          opacity: 1,
+          brightness: 1,
+          contrast: 1,
+          crop: { left: 0, right: 0, top: 0, bottom: 0 },
+          scale_bar: {
+            enabled: true,
+            label: '50 µm',
+            bar_width_fraction: 0.24,
+            color: '#FFFFFF',
+            show_backdrop: true,
+          },
+        },
+      },
+      `Imported micrograph "${file.name}" with 50 µm scale bar`
+    );
+    setSelectedIds([id]);
+  };
+
+  const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    await importImageFileAt(file, { x: 86, y: 60 });
+  };
+
+  const handleImportBrandKit = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(await file.text()) as BrandKitTheme;
+      setCustomBrandKit(parsed);
+      editorRef.current?.apply_brand_kit(parsed);
+      setStatusMessage(`Imported & applied Brand Kit "${parsed.name}"`);
+      refreshView();
+    } catch (err) {
+      setStatusMessage(`Brand Kit import failed: ${String(err)}`);
+    }
   };
 
   const importSvgFileAt = async (file: File, position: PointMm) => {
@@ -1496,6 +1707,8 @@ export function App() {
         refreshView();
       } else if (ext === 'svg') {
         await importSvgFileAt(file, dropPtMm);
+      } else if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'webp') {
+        await importImageFileAt(file, dropPtMm);
       } else if (ext === 'pdb' || ext === 'cif' || ext === 'mmcif' || ext === 'sdf' || ext === 'mol') {
         const content = await file.text();
         setEditingMolNode(null);
@@ -2102,11 +2315,44 @@ export function App() {
                   <ToolBtn testId="tool-draw_rna" active={tool === 'draw_rna'} label="Draw RNA" onClick={() => setTool('draw_rna')} />
                   <ToolBtn testId="tool-draw_vessel" active={tool === 'draw_vessel'} label="Draw Vessel" onClick={() => setTool('draw_vessel')} />
                   <ToolBtn testId="tool-draw_cells" active={tool === 'draw_cells'} label="Draw Cells" onClick={() => setTool('draw_cells')} />
+                  <ToolBtn testId="tool-draw_pen" active={tool === 'draw_pen'} label="Pen Path (P)" onClick={() => setTool('draw_pen')} />
+                  <ToolBtn testId="tool-draw_curved_text" active={tool === 'draw_curved_text'} label="Curved Text" onClick={() => setTool('draw_curved_text')} />
                   <ToolBtn testId="tool-scissors" active={tool === 'scissors'} label="Scissors (X)" onClick={() => setTool('scissors')} />
                   <ToolBtn testId="tool-eraser" active={tool === 'eraser'} label="Eraser (E)" onClick={() => setTool('eraser')} />
                   <ToolBtn testId="tool-add_antibody" active={tool === 'add_antibody'} label="+ Antibody" onClick={() => setTool('add_antibody')} />
                   <ToolBtn testId="tool-add_text" active={tool === 'add_text'} label="+ Text (T)" onClick={() => setTool('add_text')} />
                   <ToolBtn testId="tool-add_table" active={tool === 'add_table'} label="+ Table" onClick={() => setTool('add_table')} />
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="btn-auto-label-panels"
+                    onClick={() =>
+                      execute(
+                        {
+                          command: 'auto_label_panels',
+                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                          node_ids: selectedIds,
+                          font_size_pt: 11.0,
+                          uppercase: true,
+                        },
+                        'Auto-labeled figure panels (A, B, C...)'
+                      )
+                    }
+                    className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 font-medium text-sky-200 hover:bg-sky-500/25"
+                  >
+                    Auto-Label A–D
+                  </button>
+                  <label className="cursor-pointer rounded border border-violet-500/40 bg-violet-500/15 px-2 py-1.5 text-center font-medium text-violet-200 hover:bg-violet-500/25">
+                    + Micrograph / Gel
+                    <input
+                      type="file"
+                      accept=".png,.jpg,.jpeg,.webp,image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
 
                 {tool === 'connect' && (
@@ -2226,33 +2472,82 @@ export function App() {
                   />
                 </label>
 
+                {(recentIcons.length > 0 || favoriteIconIds.length > 0) && (
+                  <div className="space-y-1 rounded border border-slate-800 bg-slate-950/60 p-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Recent & Favorites ({favoriteIconIds.length} ★)
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {recentIcons.slice(0, 6).map((rec) => (
+                        <button
+                          key={`recent_${rec.id}`}
+                          type="button"
+                          title={rec.name}
+                          onClick={() => placeRegistryIcon(rec)}
+                          className="flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-white p-1 hover:border-sky-400"
+                        >
+                          <img
+                            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rec.svg_inline)}`}
+                            alt={rec.name}
+                            className="h-full w-full object-contain"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
-                  {icons.map((icon) => (
-                    <button
-                      key={icon.id}
-                      type="button"
-                      onClick={() => placeRegistryIcon(icon)}
-                      className="flex w-full items-center gap-2 rounded border border-slate-800 bg-slate-800/70 px-2 py-1.5 text-left hover:border-sky-500/50 hover:bg-slate-800"
-                    >
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white p-1">
-                        <img
-                          src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg_inline)}`}
-                          alt={icon.name}
-                          loading="lazy"
-                          className="h-full w-full object-contain"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate font-medium text-slate-100">{icon.name}</div>
-                        <div className="truncate text-[10px] text-slate-400">
-                          {icon.author} · {icon.category}
+                  {icons
+                    .slice()
+                    .sort(
+                      (a, b) =>
+                        Number(favoriteIconIds.includes(b.id)) -
+                        Number(favoriteIconIds.includes(a.id))
+                    )
+                    .map((icon) => {
+                      const isFav = favoriteIconIds.includes(icon.id);
+                      return (
+                        <div
+                          key={icon.id}
+                          className="flex w-full items-center gap-1.5 rounded border border-slate-800 bg-slate-800/70 px-2 py-1.5 hover:border-sky-500/50 hover:bg-slate-800"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => placeRegistryIcon(icon)}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white p-1">
+                              <img
+                                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg_inline)}`}
+                                alt={icon.name}
+                                loading="lazy"
+                                className="h-full w-full object-contain"
+                              />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-medium text-slate-100">{icon.name}</div>
+                              <div className="truncate text-[10px] text-slate-400">
+                                {icon.author} · {icon.category}
+                              </div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            title={isFav ? 'Unfavorite' : 'Pin favorite'}
+                            onClick={() => toggleFavoriteIcon(icon.id)}
+                            className={`shrink-0 px-1 text-xs ${
+                              isFav ? 'text-amber-300' : 'text-slate-500 hover:text-amber-200'
+                            }`}
+                          >
+                            {isFav ? '★' : '☆'}
+                          </button>
+                          <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                            {icon.spdx}
+                          </span>
                         </div>
-                      </div>
-                      <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                        {icon.spdx}
-                      </span>
-                    </button>
-                  ))}
+                      );
+                    })}
                 </div>
               </div>
             )}
@@ -2330,9 +2625,90 @@ export function App() {
                 </div>
 
                 <div className="space-y-1.5 border-t border-slate-800 pt-3">
-                  <div className="font-semibold uppercase tracking-wider text-slate-400">
-                    Brand Kits (.biofig-theme.json)
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold uppercase tracking-wider text-slate-400">
+                      Brand Kits (.biofig-theme.json)
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="btn-toggle-brand-editor"
+                      onClick={() => setBrandEditorOpen((v) => !v)}
+                      className="rounded border border-teal-500/40 bg-teal-500/15 px-1.5 py-0.5 text-[10px] text-teal-200 hover:bg-teal-500/25"
+                    >
+                      {brandEditorOpen ? 'Hide Editor' : '+ Custom Kit'}
+                    </button>
                   </div>
+                  {brandEditorOpen && (
+                    <div className="space-y-2 rounded border border-slate-700 bg-slate-950/70 p-2">
+                      <input
+                        type="text"
+                        value={customBrandKit.name}
+                        onChange={(e) =>
+                          setCustomBrandKit({ ...customBrandKit, name: e.target.value })
+                        }
+                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                        {(
+                          [
+                            ['Primary', 'primary_color'],
+                            ['Secondary', 'secondary_color'],
+                            ['Accent', 'accent_color'],
+                            ['Stroke', 'stroke_color'],
+                          ] as const
+                        ).map(([lbl, key]) => (
+                          <label
+                            key={key}
+                            className="flex items-center justify-between rounded bg-slate-800 px-1.5 py-1"
+                          >
+                            <span>{lbl}</span>
+                            <input
+                              type="color"
+                              value={customBrandKit[key]}
+                              onChange={(e) =>
+                                setCustomBrandKit({ ...customBrandKit, [key]: e.target.value })
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            editorRef.current?.apply_brand_kit(customBrandKit);
+                            setStatusMessage(`Applied Brand Kit: ${customBrandKit.name}`);
+                            refreshView();
+                          }}
+                          className="flex-1 rounded bg-teal-500/25 py-1 font-semibold text-teal-200 hover:bg-teal-500/35"
+                        >
+                          Apply
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            downloadFile(
+                              `${customBrandKit.name.toLowerCase().replace(/\s+/g, '_')}.biofig-theme.json`,
+                              JSON.stringify(customBrandKit, null, 2),
+                              'application/json'
+                            )
+                          }
+                          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
+                        >
+                          Export
+                        </button>
+                        <label className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700">
+                          Import
+                          <input
+                            type="file"
+                            accept=".json"
+                            onChange={handleImportBrandKit}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
                   {brandKits.map((kit) => (
                     <button
                       key={kit.name}
@@ -2417,12 +2793,48 @@ export function App() {
           }}
         >
           <div className="relative flex-1 overflow-hidden">
+            {recoveryJson && (
+              <div
+                data-testid="autosave-recovery-banner"
+                className="absolute left-3 right-3 top-2 z-40 flex items-center justify-between rounded-lg border border-amber-500/40 bg-slate-900/95 px-3 py-1.5 text-xs text-amber-200 shadow-lg"
+              >
+                <span>Unsaved local draft detected from your previous session.</span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try {
+                        editorRef.current?.load_json(recoveryJson);
+                        setStatusMessage('Restored auto-saved .biofig draft');
+                        refreshView();
+                      } catch {
+                        void 0;
+                      }
+                      setRecoveryJson(null);
+                    }}
+                    className="rounded bg-amber-500 px-2 py-0.5 font-semibold text-slate-950 hover:bg-amber-400"
+                  >
+                    Restore Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.localStorage.removeItem('sciplate_autosave_v2');
+                      setRecoveryJson(null);
+                    }}
+                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-300"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
             {isDragOverCanvas && (
               <div
                 data-testid="canvas-drop-overlay"
                 className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-sky-950/70 text-sm font-semibold text-sky-100 backdrop-blur-xs"
               >
-                Drop .biofig, .svg, .pdb / .cif / .sdf, or .csv / .xlsx / .pzfx / .prism onto canvas
+                Drop .biofig, .svg, .png/.jpg micrograph, .pdb/.cif/.sdf, or .csv/.xlsx/.pzfx/.prism onto canvas
               </div>
             )}
             <canvas
@@ -2949,6 +3361,242 @@ export function App() {
                         >
                           Edit Live Data & Biostatistics
                         </button>
+                      </div>
+                    )}
+
+                    {selectedNode.node_type === 'image' && (
+                      <div className="space-y-2 border-t border-slate-800 pt-2 text-[11px]">
+                        <div className="font-semibold text-violet-300">
+                          Micrograph / Gel Controls
+                        </div>
+                        <label className="block space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Brightness</span>
+                            <span className="font-mono">{Math.round(selectedNode.brightness * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.4}
+                            max={2.0}
+                            step={0.05}
+                            value={selectedNode.brightness}
+                            onChange={(e) =>
+                              execute({
+                                command: 'replace_node',
+                                node: { ...selectedNode, brightness: Number(e.target.value) },
+                              })
+                            }
+                            className="w-full accent-violet-400"
+                          />
+                        </label>
+                        <label className="block space-y-0.5">
+                          <div className="flex justify-between">
+                            <span>Contrast</span>
+                            <span className="font-mono">{Math.round(selectedNode.contrast * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.4}
+                            max={2.2}
+                            step={0.05}
+                            value={selectedNode.contrast}
+                            onChange={(e) =>
+                              execute({
+                                command: 'replace_node',
+                                node: { ...selectedNode, contrast: Number(e.target.value) },
+                              })
+                            }
+                            className="w-full accent-violet-400"
+                          />
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(
+                            [
+                              ['Crop L', 'left'],
+                              ['Crop R', 'right'],
+                              ['Crop T', 'top'],
+                              ['Crop B', 'bottom'],
+                            ] as const
+                          ).map(([lbl, key]) => (
+                            <label key={key} className="space-y-0.5">
+                              <div className="flex justify-between text-[10px]">
+                                <span>{lbl}</span>
+                                <span>{Math.round(selectedNode.crop[key] * 100)}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0}
+                                max={0.4}
+                                step={0.02}
+                                value={selectedNode.crop[key]}
+                                onChange={(e) =>
+                                  execute({
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      crop: {
+                                        ...selectedNode.crop,
+                                        [key]: Number(e.target.value),
+                                      },
+                                    },
+                                  })
+                                }
+                                className="w-full accent-sky-400"
+                              />
+                            </label>
+                          ))}
+                        </div>
+                        <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900/70 p-2">
+                          <label className="flex items-center justify-between">
+                            <span className="font-semibold text-teal-300">Calibrated Scale Bar</span>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedNode.scale_bar?.enabled)}
+                              onChange={(e) =>
+                                execute({
+                                  command: 'replace_node',
+                                  node: {
+                                    ...selectedNode,
+                                    scale_bar: {
+                                      enabled: e.target.checked,
+                                      label: selectedNode.scale_bar?.label ?? '50 µm',
+                                      bar_width_fraction:
+                                        selectedNode.scale_bar?.bar_width_fraction ?? 0.24,
+                                      color: selectedNode.scale_bar?.color ?? '#FFFFFF',
+                                      show_backdrop: selectedNode.scale_bar?.show_backdrop ?? true,
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                          </label>
+                          {selectedNode.scale_bar?.enabled && (
+                            <div className="space-y-1">
+                              <div className="flex gap-1">
+                                <input
+                                  type="text"
+                                  data-testid="scale-bar-label-input"
+                                  value={selectedNode.scale_bar.label}
+                                  onChange={(e) =>
+                                    execute({
+                                      command: 'replace_node',
+                                      node: {
+                                        ...selectedNode,
+                                        scale_bar: {
+                                          ...selectedNode.scale_bar!,
+                                          label: e.target.value,
+                                        },
+                                      },
+                                    })
+                                  }
+                                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-100"
+                                />
+                                <input
+                                  type="color"
+                                  value={selectedNode.scale_bar.color}
+                                  onChange={(e) =>
+                                    execute({
+                                      command: 'replace_node',
+                                      node: {
+                                        ...selectedNode,
+                                        scale_bar: {
+                                          ...selectedNode.scale_bar!,
+                                          color: e.target.value,
+                                        },
+                                      },
+                                    })
+                                  }
+                                />
+                              </div>
+                              <input
+                                type="range"
+                                min={0.08}
+                                max={0.5}
+                                step={0.02}
+                                value={selectedNode.scale_bar.bar_width_fraction}
+                                onChange={(e) =>
+                                  execute({
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      scale_bar: {
+                                        ...selectedNode.scale_bar!,
+                                        bar_width_fraction: Number(e.target.value),
+                                      },
+                                    },
+                                  })
+                                }
+                                className="w-full accent-teal-400"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedNode.node_type === 'vector_path' && (
+                      <div className="space-y-2 border-t border-slate-800 pt-2 text-[11px]">
+                        <div className="font-semibold text-sky-300">Bezier Vector Path</div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <label className="flex items-center justify-between rounded bg-slate-800 px-2 py-1">
+                            <span>Stroke</span>
+                            <input
+                              type="color"
+                              value={selectedNode.stroke_color}
+                              onChange={(e) =>
+                                execute({
+                                  command: 'replace_node',
+                                  node: { ...selectedNode, stroke_color: e.target.value },
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="flex items-center justify-between rounded bg-slate-800 px-2 py-1">
+                            <span>Dashed</span>
+                            <input
+                              type="checkbox"
+                              checked={selectedNode.dashed}
+                              onChange={(e) =>
+                                execute({
+                                  command: 'replace_node',
+                                  node: { ...selectedNode, dashed: e.target.checked },
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                        <select
+                          value={selectedNode.end_arrow}
+                          onChange={(e) =>
+                            execute({
+                              command: 'replace_node',
+                              node: { ...selectedNode, end_arrow: e.target.value },
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                        >
+                          <option value="activation_arrow">Arrowhead (→)</option>
+                          <option value="inhibition_t_bar">Inhibition (⊣)</option>
+                          <option value="none">No Arrowhead</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {selectedNode.node_type === 'curved_text' && (
+                      <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px]">
+                        <div className="font-semibold text-sky-300">Curved Path Text</div>
+                        <input
+                          type="text"
+                          data-testid="curved-text-input"
+                          value={selectedNode.text}
+                          onChange={(e) =>
+                            execute({
+                              command: 'replace_node',
+                              node: { ...selectedNode, text: e.target.value },
+                            })
+                          }
+                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                        />
                       </div>
                     )}
 

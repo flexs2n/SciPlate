@@ -260,4 +260,47 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(page.getByTestId('btn-fetch-structure')).toBeEnabled();
     await page.getByRole('button', { name: 'Close' }).click();
   });
+
+  test('supports Pen Path, Curved Text, Auto-Label A-D, Dunnett/Kaplan-Meier, and Brand Kit Editor', async ({
+    page,
+  }) => {
+    const canvas = page.getByTestId('studio-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) {
+      return;
+    }
+
+    await page.getByTestId('tool-draw_pen').click();
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('status-bar')).toContainText('Drew smooth Bezier vector path');
+
+    await page.getByTestId('tool-draw_curved_text').click();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.65);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByTestId('status-bar')).toContainText('Added curved text along path');
+
+    await page.getByTestId('btn-auto-label-panels').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Auto-labeled figure panels');
+    await expect(page.getByRole('button', { name: /panel_label_a/ })).toBeVisible();
+
+    await page.getByRole('button', { name: 'templates', exact: true }).click();
+    await page.getByTestId('btn-toggle-brand-editor').click();
+    await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
+
+    await page.getByTestId('btn-graphing').click();
+    await page.getByTestId('posthoc-method-select').selectOption('dunnett');
+    await expect(page.getByTestId('dunnett-control-select')).toBeVisible();
+    await expect(page.getByText('Dunnett Post-Hoc')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Tumor Xenograft Kaplan-Meier Survival' }).click();
+    await expect(page.getByText(/Mantel-Cox Log-Rank/)).toBeVisible();
+    await expect(page.getByTestId('btn-download-plot-svg')).toBeEnabled();
+    await page.getByRole('button', { name: 'Close' }).click();
+  });
 });

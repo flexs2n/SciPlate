@@ -20,7 +20,8 @@ async function loadBrowserStarterPack(): Promise<IconRecord[]> {
     return cachedWebStarterPack;
   }
   if (!loadingWebStarterPack) {
-    loadingWebStarterPack = fetch('/starter-icons.json')
+    const starterUrl = new URL('starter-icons.json', document.baseURI).toString();
+    loadingWebStarterPack = fetch(starterUrl)
       .then((res) => (res.ok ? (res.json() as Promise<IconRecord[]>) : []))
       .then((loaded) => {
         const merged = [...BUILTIN_BROWSER_STARTER_ICONS];
