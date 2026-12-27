@@ -8,7 +8,8 @@ use biofig_core::{
     apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
     build_slide_deck_document, builtin_brand_kits, fit_freehand_bezier, generate_bilayer,
     generate_brush_geometry, list_pathway_templates, move_membrane_control_point_in_doc,
-    move_protein_with_snap_in_doc, render_document_to_svg, route_connector, run_preflight,
+    move_path_control_point_in_doc, move_protein_with_snap_in_doc, render_document_to_svg,
+    route_connector, run_preflight,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -16,13 +17,14 @@ use biofig_mol3d::{
 };
 use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
 use biofig_stats::{
-    DatasetKind, DatasetTable, DescriptiveSummary, FourPlFit, LinearFit, MannWhitneyResult,
-    MichaelisMentenFit, OneWayAnovaResult, PlotKind, PlotStyle, TTestResult,
-    detect_outliers_grubbs, detect_outliers_rout, fit_4pl_dose_response, fit_linear,
-    fit_michaelis_menten, mann_whitney_u, one_way_anova, parse_csv, parse_prism_zip_bytes,
+    DatasetKind, DatasetTable, DescriptiveSummary, FourPlFit, LinearFit, LogRankResult,
+    MannWhitneyResult, MichaelisMentenFit, OneWayAnovaResult, PlotKind, PlotStyle, PostHocMethod,
+    SurvivalObservation, TTestResult, WilcoxonSignedRankResult, detect_outliers_grubbs,
+    detect_outliers_rout, fit_4pl_dose_response, fit_linear, fit_michaelis_menten, log_rank_test,
+    mann_whitney_u, one_way_anova_with_method, paired_t_test, parse_csv, parse_prism_zip_bytes,
     parse_pzfx, parse_xlsx_bytes, render_plot_svg, sample_anova_groups_dataset,
-    sample_dose_response_dataset, sample_michaelis_menten_dataset, summarize_values,
-    unpaired_t_test,
+    sample_dose_response_dataset, sample_michaelis_menten_dataset, sample_survival_dataset,
+    summarize_values, unpaired_t_test, wilcoxon_signed_rank,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -72,14 +74,27 @@ struct SeriesRegressionSummary {
     linear_fit: Option<LinearFit>,
 }
 
+#[derive(Deserialize, Default)]
+struct GraphAnalysisOptions {
+    #[serde(default)]
+    paired: bool,
+    #[serde(default)]
+    post_hoc_method: String,
+    #[serde(default)]
+    control_group_index: usize,
+}
+
 #[derive(Serialize)]
 struct GraphAnalysisResult {
     svg: String,
     summary_line: String,
     group_summaries: Vec<GroupStatSummary>,
     t_test: Option<TTestResult>,
+    paired_t_test: Option<TTestResult>,
     mann_whitney: Option<MannWhitneyResult>,
+    wilcoxon: Option<WilcoxonSignedRankResult>,
     anova: Option<OneWayAnovaResult>,
+    log_rank: Option<LogRankResult>,
     four_pl: Option<FourPlFit>,
     michaelis_menten: Option<MichaelisMentenFit>,
     linear_fit: Option<LinearFit>,
@@ -160,6 +175,7 @@ pub fn sample_graph_datasets() -> Result<JsValue, JsValue> {
         sample_dose_response_dataset(),
         sample_anova_groups_dataset(),
         sample_michaelis_menten_dataset(),
+        sample_survival_dataset(),
     ];
     to_js(&list)
 }
@@ -194,12 +210,28 @@ pub fn analyze_dataset_stats(
     plot_kind_str: &str,
     style_js: JsValue,
 ) -> Result<JsValue, JsValue> {
+    analyze_dataset_stats_with_options(dataset_js, plot_kind_str, style_js, JsValue::NULL)
+}
+
+#[wasm_bindgen]
+pub fn analyze_dataset_stats_with_options(
+    dataset_js: JsValue,
+    plot_kind_str: &str,
+    style_js: JsValue,
+    options_js: JsValue,
+) -> Result<JsValue, JsValue> {
     let dataset: DatasetTable = serde_wasm_bindgen::from_value(dataset_js)
         .map_err(|err| JsValue::from_str(&err.to_string()))?;
     let style: PlotStyle = if style_js.is_null() || style_js.is_undefined() {
         PlotStyle::default()
     } else {
         serde_wasm_bindgen::from_value(style_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?
+    };
+    let options: GraphAnalysisOptions = if options_js.is_null() || options_js.is_undefined() {
+        GraphAnalysisOptions::default()
+    } else {
+        serde_wasm_bindgen::from_value(options_js)
             .map_err(|err| JsValue::from_str(&err.to_string()))?
     };
     let plot_kind = parse_plot_kind(plot_kind_str);
@@ -231,54 +263,111 @@ pub fn analyze_dataset_stats(
         group_values.push(vals);
     }
 
-    let (t_test, mann_whitney, anova) = if dataset.kind == DatasetKind::ColumnGroups {
-        if group_values.len() == 2 {
-            (
-                unpaired_t_test(&group_values[0], &group_values[1], true).ok(),
-                mann_whitney_u(&group_values[0], &group_values[1]).ok(),
-                None,
-            )
-        } else if group_values.len() >= 3 {
-            (
-                None,
-                None,
-                one_way_anova(&group_labels, &group_values, None).ok(),
-            )
+    let post_hoc_method = match options.post_hoc_method.as_str() {
+        "dunnett" => PostHocMethod::Dunnett {
+            control_index: options.control_group_index,
+        },
+        "sidak" => PostHocMethod::Sidak,
+        _ => PostHocMethod::TukeyHsd,
+    };
+
+    let (t_test, paired_t, mann_whitney, wilcoxon, anova) =
+        if dataset.kind == DatasetKind::ColumnGroups {
+            if group_values.len() == 2 {
+                let unpaired = unpaired_t_test(&group_values[0], &group_values[1], true).ok();
+                let paired_res = if options.paired {
+                    paired_t_test(&group_values[0], &group_values[1]).ok()
+                } else {
+                    None
+                };
+                let mw = mann_whitney_u(&group_values[0], &group_values[1]).ok();
+                let wilc = if options.paired {
+                    wilcoxon_signed_rank(&group_values[0], &group_values[1]).ok()
+                } else {
+                    None
+                };
+                (unpaired, paired_res, mw, wilc, None)
+            } else if group_values.len() >= 3 {
+                (
+                    None,
+                    None,
+                    None,
+                    None,
+                    one_way_anova_with_method(&group_labels, &group_values, post_hoc_method).ok(),
+                )
+            } else {
+                (None, None, None, None, None)
+            }
         } else {
-            (None, None, None)
+            (None, None, None, None, None)
+        };
+
+    let log_rank = if plot_kind == PlotKind::KaplanMeier {
+        let mut surv_groups: Vec<(&str, Vec<SurvivalObservation>)> = Vec::new();
+        for group in &dataset.groups {
+            let mut obs = Vec::new();
+            for (r_idx, row) in group.rows.iter().enumerate() {
+                if let Some(&time) = dataset.x_values.get(r_idx) {
+                    for (c_idx, cell) in row.iter().enumerate() {
+                        let excl = group
+                            .excluded
+                            .get(r_idx)
+                            .and_then(|r| r.get(c_idx))
+                            .copied()
+                            .unwrap_or(false);
+                        if !excl
+                            && let Some(val) = cell
+                            && val.is_finite()
+                        {
+                            obs.push(SurvivalObservation {
+                                time,
+                                event: *val >= 0.5,
+                            });
+                        }
+                    }
+                }
+            }
+            if !obs.is_empty() {
+                surv_groups.push((group.name.as_str(), obs));
+            }
         }
+        log_rank_test(&surv_groups).ok()
     } else {
-        (None, None, None)
+        None
     };
 
     let mut series_fits = Vec::new();
-    let (four_pl, michaelis_menten, linear_fit) = if dataset.kind == DatasetKind::XyReplicates {
-        for (idx, group) in dataset.groups.iter().enumerate() {
-            let pts = dataset.xy_points(idx);
-            series_fits.push(SeriesRegressionSummary {
-                name: group.name.clone(),
-                four_pl: fit_4pl_dose_response(&pts).ok(),
-                michaelis_menten: fit_michaelis_menten(&pts).ok(),
-                linear_fit: fit_linear(&pts).ok(),
-            });
-        }
-        let first = series_fits.first();
-        (
-            first.and_then(|s| s.four_pl.clone()),
-            first.and_then(|s| s.michaelis_menten.clone()),
-            first.and_then(|s| s.linear_fit.clone()),
-        )
-    } else {
-        (None, None, None)
-    };
+    let (four_pl, michaelis_menten, linear_fit) =
+        if dataset.kind == DatasetKind::XyReplicates && plot_kind != PlotKind::KaplanMeier {
+            for (idx, group) in dataset.groups.iter().enumerate() {
+                let pts = dataset.xy_points(idx);
+                series_fits.push(SeriesRegressionSummary {
+                    name: group.name.clone(),
+                    four_pl: fit_4pl_dose_response(&pts).ok(),
+                    michaelis_menten: fit_michaelis_menten(&pts).ok(),
+                    linear_fit: fit_linear(&pts).ok(),
+                });
+            }
+            let first = series_fits.first();
+            (
+                first.and_then(|s| s.four_pl.clone()),
+                first.and_then(|s| s.michaelis_menten.clone()),
+                first.and_then(|s| s.linear_fit.clone()),
+            )
+        } else {
+            (None, None, None)
+        };
 
     let result = GraphAnalysisResult {
         svg: rendered.svg,
         summary_line: rendered.summary_line,
         group_summaries,
         t_test,
+        paired_t_test: paired_t,
         mann_whitney,
+        wilcoxon,
         anova,
+        log_rank,
         four_pl,
         michaelis_menten,
         linear_fit,
@@ -338,6 +427,7 @@ fn parse_plot_kind(raw: &str) -> PlotKind {
         "dose_response_4pl" => PlotKind::DoseResponse4pl,
         "michaelis_menten" => PlotKind::MichaelisMenten,
         "linear_fit" => PlotKind::LinearFit,
+        "kaplan_meier" => PlotKind::KaplanMeier,
         _ => PlotKind::BarWithPoints,
     }
 }
@@ -773,6 +863,23 @@ impl WasmBiofigEditor {
         move_membrane_control_point_in_doc(
             &mut self.session.document,
             membrane_id,
+            segment_index,
+            point_index,
+            PointMm::new(x_mm, y_mm),
+        )
+    }
+
+    pub fn move_path_control_point(
+        &mut self,
+        node_id: &str,
+        segment_index: usize,
+        point_index: usize,
+        x_mm: f64,
+        y_mm: f64,
+    ) -> bool {
+        move_path_control_point_in_doc(
+            &mut self.session.document,
+            node_id,
             segment_index,
             point_index,
             PointMm::new(x_mm, y_mm),

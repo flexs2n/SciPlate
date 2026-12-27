@@ -7,14 +7,16 @@ pub mod regression;
 pub use dataset::{
     DataGroup, DatasetKind, DatasetTable, parse_csv, parse_prism_zip_bytes, parse_pzfx,
     parse_xlsx_bytes, sample_anova_groups_dataset, sample_dose_response_dataset,
-    sample_michaelis_menten_dataset,
+    sample_michaelis_menten_dataset, sample_survival_dataset,
 };
 pub use error::StatsError;
 pub use hypothesis::{
-    DescriptiveSummary, MannWhitneyResult, OneWayAnovaResult, OutlierFlag, PostHocMethod,
-    PostHocPair, TTestResult, TwoWayAnovaResult, detect_outliers_grubbs, detect_outliers_rout,
-    dunnett_two_sided_cdf, mann_whitney_u, one_way_anova, one_way_anova_with_method, p_value_stars,
-    paired_t_test, studentized_range_cdf, summarize_values, two_way_anova, unpaired_t_test,
+    DescriptiveSummary, KaplanMeierCurve, KaplanMeierPoint, LogRankResult, MannWhitneyResult,
+    OneWayAnovaResult, OutlierFlag, PostHocMethod, PostHocPair, SurvivalObservation, TTestResult,
+    TwoWayAnovaResult, WilcoxonSignedRankResult, detect_outliers_grubbs, detect_outliers_rout,
+    dunnett_two_sided_cdf, kaplan_meier_curve, log_rank_test, mann_whitney_u, one_way_anova,
+    one_way_anova_with_method, p_value_stars, paired_t_test, studentized_range_cdf,
+    summarize_values, two_way_anova, unpaired_t_test, wilcoxon_signed_rank,
 };
 pub use plot_svg::{ErrorBarMode, PlotKind, PlotStyle, RenderedPlot, render_plot_svg};
 pub use regression::{
@@ -202,6 +204,22 @@ mod tests {
         let wt_fit = fit_4pl_dose_response(&sample_dose_response_dataset().xy_points(0)).unwrap();
         let mut_fit = fit_4pl_dose_response(&sample_dose_response_dataset().xy_points(1)).unwrap();
         assert!(mut_fit.ic50 > wt_fit.ic50 * 4.0);
+    }
+
+    #[test]
+    fn validates_wilcoxon_signed_rank_and_kaplan_meier_log_rank() {
+        let pre = [12.0, 14.5, 11.2, 16.0, 13.8, 15.1, 12.9, 14.0];
+        let post = [16.2, 19.0, 15.4, 21.1, 18.5, 19.8, 17.2, 18.9];
+        let wilc = wilcoxon_signed_rank(&pre, &post).unwrap();
+        assert!((wilc.w_statistic - 0.0).abs() < 1e-6);
+        assert!(wilc.p_value < 0.02);
+
+        let surv = sample_survival_dataset();
+        let km_plot = render_plot_svg(&surv, PlotKind::KaplanMeier, &PlotStyle::default());
+        assert!(km_plot.svg.contains("data-series=\"Vehicle Control\""));
+        assert!(km_plot.svg.contains("data-series=\"CAR-T + Anti-PD-1\""));
+        assert!(km_plot.summary_line.contains("Log-Rank"));
+        assert!(km_plot.summary_line.contains("*"));
     }
 
     fn true_ic50_log10(v: f64) -> f64 {

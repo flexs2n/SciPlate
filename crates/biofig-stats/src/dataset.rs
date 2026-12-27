@@ -304,6 +304,52 @@ pub fn parse_prism_zip_bytes(
     ))
 }
 
+pub fn sample_survival_dataset() -> DatasetTable {
+    DatasetTable {
+        id: "survival_km_01".to_string(),
+        title: "Tumor Xenograft Kaplan-Meier Survival".to_string(),
+        source_format: "sample".to_string(),
+        kind: DatasetKind::XyReplicates,
+        x_label: "Time (Days)".to_string(),
+        y_label: "Survival (%)".to_string(),
+        x_values: vec![10.0, 14.0, 18.0, 22.0, 26.0, 30.0, 36.0, 42.0, 50.0, 60.0],
+        groups: vec![
+            DataGroup {
+                name: "Vehicle Control".to_string(),
+                rows: vec![
+                    vec![Some(1.0), Some(1.0)],
+                    vec![Some(1.0), Some(1.0)],
+                    vec![Some(1.0), Some(0.0)],
+                    vec![Some(1.0), Some(1.0)],
+                    vec![Some(1.0), Some(1.0)],
+                    vec![Some(1.0), None],
+                    vec![None, None],
+                    vec![None, None],
+                    vec![None, None],
+                    vec![None, None],
+                ],
+                excluded: vec![vec![false, false]; 10],
+            },
+            DataGroup {
+                name: "CAR-T + Anti-PD-1".to_string(),
+                rows: vec![
+                    vec![None, None],
+                    vec![None, None],
+                    vec![Some(0.0), None],
+                    vec![Some(1.0), None],
+                    vec![None, None],
+                    vec![Some(0.0), Some(1.0)],
+                    vec![Some(1.0), None],
+                    vec![Some(0.0), Some(1.0)],
+                    vec![Some(0.0), Some(0.0)],
+                    vec![Some(0.0), Some(0.0)],
+                ],
+                excluded: vec![vec![false, false]; 10],
+            },
+        ],
+    }
+}
+
 pub fn sample_dose_response_dataset() -> DatasetTable {
     DatasetTable {
         id: "dose_response_01".to_string(),

@@ -1,7 +1,8 @@
+use std::collections::BTreeSet;
 use std::f64::consts::{PI, SQRT_2};
 
 use serde::{Deserialize, Serialize};
-use statrs::distribution::{ContinuousCDF, FisherSnedecor, Normal, StudentsT};
+use statrs::distribution::{ChiSquared, ContinuousCDF, FisherSnedecor, Normal, StudentsT};
 use statrs::function::erf::erfc;
 use statrs::function::gamma::ln_gamma;
 
@@ -368,6 +369,271 @@ pub fn mann_whitney_u(a: &[f64], b: &[f64]) -> Result<MannWhitneyResult, StatsEr
         z_score,
         p_value,
         stars: p_value_stars(p_value).to_string(),
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WilcoxonSignedRankResult {
+    pub w_statistic: f64,
+    pub z_score: f64,
+    pub p_value: f64,
+    pub stars: String,
+}
+
+pub fn wilcoxon_signed_rank(a: &[f64], b: &[f64]) -> Result<WilcoxonSignedRankResult, StatsError> {
+    let n_pairs = a.len().min(b.len());
+    if n_pairs < 3 {
+        return Err(StatsError::InsufficientData(
+            "Wilcoxon signed-rank requires at least 3 paired observations".to_string(),
+        ));
+    }
+    let mut diffs: Vec<(f64, bool)> = (0..n_pairs)
+        .map(|i| a[i] - b[i])
+        .filter(|d| d.abs() > 1e-12)
+        .map(|d| (d.abs(), d > 0.0))
+        .collect();
+    let n = diffs.len();
+    if n == 0 {
+        return Ok(WilcoxonSignedRankResult {
+            w_statistic: 0.0,
+            z_score: 0.0,
+            p_value: 1.0,
+            stars: "ns".to_string(),
+        });
+    }
+
+    diffs.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut w_plus = 0.0;
+    let mut w_minus = 0.0;
+    let mut tie_term = 0.0;
+    let mut i = 0;
+    while i < n {
+        let mut j = i + 1;
+        while j < n && (diffs[j].0 - diffs[i].0).abs() <= 1e-12 {
+            j += 1;
+        }
+        let tie_len = (j - i) as f64;
+        if tie_len > 1.0 {
+            tie_term += tie_len.powi(3) - tie_len;
+        }
+        let avg_rank = 0.5 * ((i + 1) as f64 + j as f64);
+        for item in &diffs[i..j] {
+            if item.1 {
+                w_plus += avg_rank;
+            } else {
+                w_minus += avg_rank;
+            }
+        }
+        i = j;
+    }
+
+    let nf = n as f64;
+    let w_stat = w_plus.min(w_minus);
+    let mean_w = nf * (nf + 1.0) * 0.25;
+    let var_w = (nf * (nf + 1.0) * (2.0 * nf + 1.0) / 24.0) - (tie_term / 48.0);
+    let sigma_w = var_w.max(1e-12).sqrt();
+    let z_score = ((w_plus - mean_w).abs() - 0.5).max(0.0) / sigma_w;
+    let normal = Normal::new(0.0, 1.0).unwrap();
+    let p_value = (2.0 * (1.0 - normal.cdf(z_score))).clamp(0.0, 1.0);
+
+    Ok(WilcoxonSignedRankResult {
+        w_statistic: w_stat,
+        z_score,
+        p_value,
+        stars: p_value_stars(p_value).to_string(),
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SurvivalObservation {
+    pub time: f64,
+    pub event: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KaplanMeierPoint {
+    pub time: f64,
+    pub survival: f64,
+    pub at_risk: usize,
+    pub events: usize,
+    pub censored: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KaplanMeierCurve {
+    pub label: String,
+    pub points: Vec<KaplanMeierPoint>,
+    pub median_survival: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LogRankResult {
+    pub chi_squared: f64,
+    pub df: f64,
+    pub p_value: f64,
+    pub stars: String,
+    pub curves: Vec<KaplanMeierCurve>,
+}
+
+pub fn kaplan_meier_curve(
+    label: &str,
+    obs: &[SurvivalObservation],
+) -> Result<KaplanMeierCurve, StatsError> {
+    if obs.is_empty() {
+        return Err(StatsError::InsufficientData(
+            "Kaplan-Meier curve requires at least 1 observation".to_string(),
+        ));
+    }
+    let mut sorted = obs.to_vec();
+    sorted.sort_by(|a, b| a.time.total_cmp(&b.time));
+
+    let mut points = vec![KaplanMeierPoint {
+        time: 0.0,
+        survival: 1.0,
+        at_risk: sorted.len(),
+        events: 0,
+        censored: 0,
+    }];
+    let mut at_risk = sorted.len();
+    let mut survival = 1.0;
+    let mut median_survival = None;
+
+    let mut i = 0;
+    while i < sorted.len() {
+        let t = sorted[i].time;
+        let mut events = 0usize;
+        let mut censored = 0usize;
+        let mut j = i;
+        while j < sorted.len() && (sorted[j].time - t).abs() <= 1e-9 {
+            if sorted[j].event {
+                events += 1;
+            } else {
+                censored += 1;
+            }
+            j += 1;
+        }
+        if events > 0 && at_risk > 0 {
+            survival *= 1.0 - (events as f64 / at_risk as f64);
+            if median_survival.is_none() && survival <= 0.5 + 1e-12 {
+                median_survival = Some(t);
+            }
+        }
+        points.push(KaplanMeierPoint {
+            time: t,
+            survival: survival.clamp(0.0, 1.0),
+            at_risk,
+            events,
+            censored,
+        });
+        at_risk = at_risk.saturating_sub(events + censored);
+        i = j;
+    }
+
+    Ok(KaplanMeierCurve {
+        label: label.to_string(),
+        points,
+        median_survival,
+    })
+}
+
+pub fn log_rank_test(groups: &[(&str, Vec<SurvivalObservation>)]) -> Result<LogRankResult, StatsError> {
+    if groups.is_empty() {
+        return Err(StatsError::InsufficientData(
+            "log-rank test requires survival groups".to_string(),
+        ));
+    }
+    let mut curves = Vec::with_capacity(groups.len());
+    for (label, obs) in groups {
+        curves.push(kaplan_meier_curve(label, obs)?);
+    }
+
+    if groups.len() < 2 {
+        return Ok(LogRankResult {
+            chi_squared: 0.0,
+            df: 0.0,
+            p_value: 1.0,
+            stars: "ns".to_string(),
+            curves,
+        });
+    }
+
+    let mut event_times_bits: BTreeSet<u64> = BTreeSet::new();
+    for (_, obs) in groups {
+        for o in obs {
+            if o.event && o.time.is_finite() {
+                event_times_bits.insert((o.time * 1e6).round() as u64);
+            }
+        }
+    }
+    let event_times: Vec<f64> = event_times_bits
+        .into_iter()
+        .map(|b| b as f64 / 1e6)
+        .collect();
+
+    let k = groups.len();
+    let mut observed = vec![0.0; k];
+    let mut expected = vec![0.0; k];
+    let mut var_g0 = 0.0;
+
+    for t in event_times {
+        let mut n_at_risk = vec![0usize; k];
+        let mut d_events = vec![0usize; k];
+        for (g_idx, (_, obs)) in groups.iter().enumerate() {
+            for o in obs {
+                if o.time >= t - 1e-6 {
+                    n_at_risk[g_idx] += 1;
+                }
+                if o.event && (o.time - t).abs() <= 1e-6 {
+                    d_events[g_idx] += 1;
+                }
+            }
+        }
+        let n_tot: usize = n_at_risk.iter().sum();
+        let d_tot: usize = d_events.iter().sum();
+        if n_tot == 0 || d_tot == 0 {
+            continue;
+        }
+        let nf = n_tot as f64;
+        let df = d_tot as f64;
+        for g_idx in 0..k {
+            observed[g_idx] += d_events[g_idx] as f64;
+            expected[g_idx] += df * (n_at_risk[g_idx] as f64 / nf);
+        }
+        if k == 2 && n_tot > 1 {
+            let n0 = n_at_risk[0] as f64;
+            let n1 = n_at_risk[1] as f64;
+            var_g0 += (n0 * n1 * df * (nf - df)) / (nf * nf * (nf - 1.0));
+        }
+    }
+
+    let chi_squared = if k == 2 {
+        if var_g0 > 1e-12 {
+            (observed[0] - expected[0]).powi(2) / var_g0
+        } else {
+            0.0
+        }
+    } else {
+        (0..k)
+            .map(|g| {
+                if expected[g] > 1e-12 {
+                    (observed[g] - expected[g]).powi(2) / expected[g]
+                } else {
+                    0.0
+                }
+            })
+            .sum()
+    };
+
+    let df = (k - 1) as f64;
+    let chi_dist = ChiSquared::new(df).map_err(|e| StatsError::InsufficientData(e.to_string()))?;
+    let p_value = (1.0 - chi_dist.cdf(chi_squared)).clamp(0.0, 1.0);
+
+    Ok(LogRankResult {
+        chi_squared,
+        df,
+        p_value,
+        stars: p_value_stars(p_value).to_string(),
+        curves,
     })
 }
 

@@ -3,7 +3,9 @@ use std::fmt::Write;
 use serde::{Deserialize, Serialize};
 
 use crate::dataset::DatasetTable;
-use crate::hypothesis::{one_way_anova, summarize_values};
+use crate::hypothesis::{
+    SurvivalObservation, log_rank_test, one_way_anova, summarize_values,
+};
 use crate::regression::{fit_4pl_dose_response, fit_linear, fit_michaelis_menten};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +16,7 @@ pub enum PlotKind {
     DoseResponse4pl,
     MichaelisMenten,
     LinearFit,
+    KaplanMeier,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +125,16 @@ pub fn render_plot_svg(
                 font_mm,
             )
         }
+        PlotKind::KaplanMeier => render_kaplan_meier_plot(
+            &mut body,
+            dataset,
+            style,
+            margin_left,
+            margin_top,
+            plot_w,
+            plot_h,
+            font_mm,
+        ),
     };
 
     let _ = write!(
@@ -527,6 +540,167 @@ fn render_xy_plot(
     }
 
     annotations.join(" | ")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_kaplan_meier_plot(
+    out: &mut String,
+    dataset: &DatasetTable,
+    style: &PlotStyle,
+    left: f64,
+    top: f64,
+    plot_w: f64,
+    plot_h: f64,
+    font_mm: f64,
+) -> String {
+    let mut survival_groups: Vec<(&str, Vec<SurvivalObservation>)> = Vec::new();
+    let mut max_time = 1.0_f64;
+
+    for group in &dataset.groups {
+        let mut obs = Vec::new();
+        for (r_idx, row) in group.rows.iter().enumerate() {
+            let Some(&time) = dataset.x_values.get(r_idx) else {
+                continue;
+            };
+            if !time.is_finite() || time < 0.0 {
+                continue;
+            }
+            for (c_idx, cell) in row.iter().enumerate() {
+                let excl = group
+                    .excluded
+                    .get(r_idx)
+                    .and_then(|r| r.get(c_idx))
+                    .copied()
+                    .unwrap_or(false);
+                if !excl
+                    && let Some(val) = cell
+                    && val.is_finite()
+                {
+                    max_time = max_time.max(time);
+                    obs.push(SurvivalObservation {
+                        time,
+                        event: *val >= 0.5,
+                    });
+                }
+            }
+        }
+        if !obs.is_empty() {
+            survival_groups.push((group.name.as_str(), obs));
+        }
+    }
+
+    let x_max = (max_time * 1.08).max(1.0);
+    let map_x = |t: f64| left + (t / x_max).clamp(0.0, 1.0) * plot_w;
+    let map_y = |s: f64| top + (1.0 - s.clamp(0.0, 1.0)) * plot_h;
+
+    let _ = write!(
+        out,
+        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>\
+<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>",
+        fmt(left),
+        fmt(top),
+        fmt(left),
+        fmt(top + plot_h),
+        escape_xml(&style.axis_color),
+        fmt(left),
+        fmt(top + plot_h),
+        fmt(left + plot_w),
+        fmt(top + plot_h),
+        escape_xml(&style.axis_color)
+    );
+    draw_y_ticks(out, left, top, plot_h, 0.0, 100.0, font_mm, style);
+
+    let _ = write!(
+        out,
+        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">{}</text>",
+        fmt(left + plot_w * 0.5),
+        fmt(top + plot_h + 7.2),
+        escape_xml(&style.font_family),
+        fmt(font_mm * 0.85),
+        escape_xml(&style.axis_color),
+        escape_xml(&dataset.x_label)
+    );
+    let _ = write!(
+        out,
+        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" transform=\"rotate(-90 {} {})\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">Survival (%)</text>",
+        fmt(3.4),
+        fmt(top + plot_h * 0.5),
+        fmt(3.4),
+        fmt(top + plot_h * 0.5),
+        escape_xml(&style.font_family),
+        fmt(font_mm * 0.85),
+        escape_xml(&style.axis_color)
+    );
+
+    let Ok(lr) = log_rank_test(&survival_groups) else {
+        return "Insufficient survival observations".to_string();
+    };
+
+    for (idx, curve) in lr.curves.iter().enumerate() {
+        let color = style
+            .palette
+            .get(idx % style.palette.len().max(1))
+            .map(String::as_str)
+            .unwrap_or("#2A9D8F");
+        let mut d = String::new();
+        let mut prev_s = 1.0;
+        for (p_idx, pt) in curve.points.iter().enumerate() {
+            let sx = map_x(pt.time);
+            let sy_prev = map_y(prev_s);
+            let sy = map_y(pt.survival);
+            if p_idx == 0 {
+                let _ = write!(d, "M{} {}", fmt(sx), fmt(sy));
+            } else {
+                let _ = write!(d, "L{} {}L{} {}", fmt(sx), fmt(sy_prev), fmt(sx), fmt(sy));
+            }
+            if pt.censored > 0 {
+                let _ = write!(
+                    out,
+                    "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.42\"/>",
+                    fmt(sx),
+                    fmt(sy - 1.2),
+                    fmt(sx),
+                    fmt(sy + 1.2),
+                    escape_xml(color)
+                );
+            }
+            prev_s = pt.survival;
+        }
+        let _ = write!(
+            out,
+            "<path data-series=\"{}\" d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"0.65\"/>",
+            escape_xml(&curve.label),
+            d,
+            escape_xml(color)
+        );
+        let legend_y = top + 3.0 + idx as f64 * (font_mm * 1.15);
+        let med_str = curve
+            .median_survival
+            .map(|m| format!("med={:.1}", m))
+            .unwrap_or_else(|| "med=NR".to_string());
+        let _ = write!(
+            out,
+            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.8\"/>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"start\" font-family=\"{}, sans-serif\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{} ({})</text>",
+            fmt(left + plot_w - 30.0),
+            fmt(legend_y - font_mm * 0.25),
+            fmt(left + plot_w - 26.5),
+            fmt(legend_y - font_mm * 0.25),
+            escape_xml(color),
+            fmt(left + plot_w - 25.5),
+            fmt(legend_y),
+            escape_xml(&style.font_family),
+            fmt(font_mm * 0.7),
+            escape_xml(color),
+            escape_xml(&curve.label),
+            med_str
+        );
+    }
+
+    format!(
+        "Log-Rank χ²={:.2}, df={:.0}, p={:.4} ({})",
+        lr.chi_squared, lr.df, lr.p_value, lr.stars
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
