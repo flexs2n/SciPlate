@@ -49,6 +49,8 @@ export interface StudioRenderOptions {
   snapGuides?: SnapGuide[] | null;
 }
 
+const RULER_SIZE_PX = 20;
+
 export function renderStudioDocument(
   ctx: CanvasRenderingContext2D,
   widthPx: number,
@@ -67,27 +69,32 @@ export function renderStudioDocument(
   }
 
   ctx.save();
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = '#ECEFF4';
   ctx.fillRect(0, 0, widthPx, heightPx);
 
-  const fitScale = Math.min(
-    (widthPx - 48) / Math.max(1, board.width_mm * PX_PER_MM),
-    (heightPx - 48) / Math.max(1, board.height_mm * PX_PER_MM)
+  const { scale, offsetX, offsetY } = getViewportTransform(
+    widthPx,
+    heightPx,
+    doc,
+    options.artboardId,
+    options.zoom,
+    options.panMm
   );
-  const effectiveZoom = board.width_mm > 400 ? Math.min(options.zoom, fitScale) : options.zoom;
-  const scale = PX_PER_MM * effectiveZoom;
-  const pan = options.panMm ?? { x: 0, y: 0 };
   const boardW = board.width_mm * scale;
   const boardH = board.height_mm * scale;
-  const offsetX = Math.max(24, (widthPx - boardW) * 0.5) + pan.x * scale;
-  const offsetY = Math.max(24, (heightPx - boardH) * 0.5) + pan.y * scale;
 
+  ctx.save();
   ctx.translate(offsetX, offsetY);
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-  ctx.shadowBlur = 24;
+  ctx.shadowColor = 'rgba(15, 23, 42, 0.12)';
+  ctx.shadowBlur = 20;
+  ctx.shadowOffsetY = 4;
   ctx.fillStyle = board.background_color;
   ctx.fillRect(0, 0, boardW, boardH);
   ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0, 0, boardW, boardH);
 
   ctx.save();
   ctx.beginPath();
@@ -197,9 +204,9 @@ export function renderStudioDocument(
       const rect = frame.bounds[node.id];
       if (rect) {
         ctx.save();
-        ctx.strokeStyle = '#0284C7';
-        ctx.lineWidth = 0.45;
-        ctx.setLineDash([1.4, 1.0]);
+        ctx.strokeStyle = '#1A73E8';
+        ctx.lineWidth = 0.42;
+        ctx.setLineDash([1.4, 0.9]);
         ctx.strokeRect(rect.x - 0.8, rect.y - 0.8, rect.width + 1.6, rect.height + 1.6);
         ctx.setLineDash([]);
         if (options.selectedIds.size === 1) {
@@ -370,6 +377,107 @@ export function renderStudioDocument(
 
   ctx.restore();
   ctx.restore();
+  drawStudioRulers(ctx, widthPx, heightPx, offsetX, offsetY, scale, options.hoverMm);
+  ctx.restore();
+}
+
+function drawStudioRulers(
+  ctx: CanvasRenderingContext2D,
+  widthPx: number,
+  heightPx: number,
+  offsetX: number,
+  offsetY: number,
+  scale: number,
+  hoverMm: PointMm | null
+): void {
+  const r = RULER_SIZE_PX;
+  ctx.save();
+  ctx.fillStyle = '#F7F8FA';
+  ctx.fillRect(0, 0, widthPx, r);
+  ctx.fillRect(0, 0, r, heightPx);
+
+  ctx.strokeStyle = '#E2E7EF';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, r + 0.5);
+  ctx.lineTo(widthPx, r + 0.5);
+  ctx.moveTo(r + 0.5, 0);
+  ctx.lineTo(r + 0.5, heightPx);
+  ctx.stroke();
+
+  const majorStepMm = scale * 10 >= 44 ? 10 : scale * 20 >= 40 ? 20 : scale * 50 >= 38 ? 50 : 100;
+  const minorStepMm = majorStepMm / 2;
+
+  ctx.font = '500 9px "Inter", -apple-system, sans-serif';
+  ctx.fillStyle = '#64748B';
+  ctx.strokeStyle = '#CBD5E1';
+
+  const startXMm = Math.floor((r - offsetX) / scale / minorStepMm) * minorStepMm;
+  const endXMm = Math.ceil((widthPx - offsetX) / scale / minorStepMm) * minorStepMm;
+  ctx.textAlign = 'left';
+  for (let mm = startXMm; mm <= endXMm; mm += minorStepMm) {
+    const px = offsetX + mm * scale;
+    if (px < r || px > widthPx) {
+      continue;
+    }
+    const isMajor = Math.abs(mm % majorStepMm) < 1e-6;
+    ctx.beginPath();
+    ctx.moveTo(px + 0.5, isMajor ? 5 : 13);
+    ctx.lineTo(px + 0.5, r);
+    ctx.stroke();
+    if (isMajor) {
+      ctx.fillText(String(Math.round(mm)), px + 2.5, 11);
+    }
+  }
+
+  const startYMm = Math.floor((r - offsetY) / scale / minorStepMm) * minorStepMm;
+  const endYMm = Math.ceil((heightPx - offsetY) / scale / minorStepMm) * minorStepMm;
+  for (let mm = startYMm; mm <= endYMm; mm += minorStepMm) {
+    const py = offsetY + mm * scale;
+    if (py < r || py > heightPx) {
+      continue;
+    }
+    const isMajor = Math.abs(mm % majorStepMm) < 1e-6;
+    ctx.beginPath();
+    ctx.moveTo(isMajor ? 5 : 13, py + 0.5);
+    ctx.lineTo(r, py + 0.5);
+    ctx.stroke();
+    if (isMajor) {
+      ctx.save();
+      ctx.translate(11, py + 2.5);
+      ctx.rotate(-Math.PI * 0.5);
+      ctx.textAlign = 'right';
+      ctx.fillText(String(Math.round(mm)), 0, 0);
+      ctx.restore();
+    }
+  }
+
+  if (hoverMm) {
+    const hx = offsetX + hoverMm.x * scale;
+    const hy = offsetY + hoverMm.y * scale;
+    ctx.strokeStyle = '#1A73E8';
+    ctx.lineWidth = 1.25;
+    if (hx >= r && hx <= widthPx) {
+      ctx.beginPath();
+      ctx.moveTo(hx, 0);
+      ctx.lineTo(hx, r);
+      ctx.stroke();
+    }
+    if (hy >= r && hy <= heightPx) {
+      ctx.beginPath();
+      ctx.moveTo(0, hy);
+      ctx.lineTo(r, hy);
+      ctx.stroke();
+    }
+  }
+
+  ctx.fillStyle = '#F7F8FA';
+  ctx.fillRect(0, 0, r, r);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '600 8px "Inter", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('mm', r * 0.5, 13);
+  ctx.restore();
 }
 
 export function getViewportTransform(
@@ -381,16 +489,18 @@ export function getViewportTransform(
   panMm: PointMm = { x: 0, y: 0 }
 ): { scale: number; offsetX: number; offsetY: number } {
   const board = doc.artboards.find((b) => b.id === artboardId) ?? doc.artboards[0];
+  const innerW = Math.max(80, canvasWidthPx - RULER_SIZE_PX);
+  const innerH = Math.max(80, canvasHeightPx - RULER_SIZE_PX);
   const fitScale = Math.min(
-    (canvasWidthPx - 48) / Math.max(1, (board?.width_mm ?? 180) * PX_PER_MM),
-    (canvasHeightPx - 48) / Math.max(1, (board?.height_mm ?? 120) * PX_PER_MM)
+    (innerW - 44) / Math.max(1, (board?.width_mm ?? 180) * PX_PER_MM),
+    (innerH - 44) / Math.max(1, (board?.height_mm ?? 120) * PX_PER_MM)
   );
   const effectiveZoom = (board?.width_mm ?? 180) > 400 ? Math.min(zoom, fitScale) : zoom;
   const scale = PX_PER_MM * effectiveZoom;
   const boardW = (board?.width_mm ?? 180) * scale;
   const boardH = (board?.height_mm ?? 120) * scale;
-  const offsetX = Math.max(24, (canvasWidthPx - boardW) * 0.5) + panMm.x * scale;
-  const offsetY = Math.max(24, (canvasHeightPx - boardH) * 0.5) + panMm.y * scale;
+  const offsetX = RULER_SIZE_PX + Math.max(20, (innerW - boardW) * 0.5) + panMm.x * scale;
+  const offsetY = RULER_SIZE_PX + Math.max(20, (innerH - boardH) * 0.5) + panMm.y * scale;
   return { scale, offsetX, offsetY };
 }
 
@@ -446,7 +556,7 @@ function drawTransformGizmo(ctx: CanvasRenderingContext2D, rect: RectMm): void {
   const rotY = rect.y - ROTATE_HANDLE_OFFSET_MM;
 
   ctx.beginPath();
-  ctx.strokeStyle = '#0284C7';
+  ctx.strokeStyle = '#1A73E8';
   ctx.lineWidth = 0.4;
   ctx.moveTo(cx, rect.y - 0.8);
   ctx.lineTo(cx, rotY);
@@ -456,7 +566,7 @@ function drawTransformGizmo(ctx: CanvasRenderingContext2D, rect: RectMm): void {
   ctx.arc(cx, rotY, 1.5, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.strokeStyle = '#0284C7';
+  ctx.strokeStyle = '#1A73E8';
   ctx.lineWidth = 0.45;
   ctx.stroke();
 
@@ -468,7 +578,7 @@ function drawTransformGizmo(ctx: CanvasRenderingContext2D, rect: RectMm): void {
   ];
   for (const [x, y] of corners) {
     ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = '#0284C7';
+    ctx.strokeStyle = '#1A73E8';
     ctx.lineWidth = 0.45;
     ctx.fillRect(x - 1.3, y - 1.3, 2.6, 2.6);
     ctx.strokeRect(x - 1.3, y - 1.3, 2.6, 2.6);

@@ -158,33 +158,33 @@ export function Mol3dStudioModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4">
-      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-[2px]">
+      <div className="flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#E2E7EF] bg-white text-[#111827] shadow-2xl">
+        <header className="flex items-center justify-between border-b border-[#E2E7EF] bg-[#FAFBFD] px-5 py-3.5">
           <div>
-            <h2 className="text-sm font-bold text-white">
+            <h2 className="text-sm font-semibold text-[#111827]">
               3D Molecular Studio (biofig-mol3d)
             </h2>
-            <p className="text-[11px] text-slate-400">
-              Drag the viewport to rotate quaternion · BioRender-style 2-tone cel outline baking
+            <p className="text-[11px] text-[#64748B]">
+              Drag the viewport to rotate quaternion · 2-tone cel outline vector baking
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-700"
+            className="rounded-lg border border-[#E2E7EF] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] transition hover:bg-[#F7F8FA] hover:text-[#111827]"
           >
             Close
           </button>
         </header>
 
-        <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
           <div
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="flex h-80 cursor-grab select-none items-center justify-center rounded-lg border border-slate-700 bg-white p-2 active:cursor-grabbing"
+            className="flex h-80 cursor-grab select-none items-center justify-center rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-3 shadow-inner active:cursor-grabbing"
           >
             {errorText ? (
               <div className="p-3 text-xs text-rose-600">{errorText}</div>
@@ -198,19 +198,19 @@ export function Mol3dStudioModal({
             )}
           </div>
 
-          <div className="flex flex-col gap-3 text-xs">
+          <div className="flex flex-col gap-3.5 text-xs">
             <label className="space-y-1">
-              <span className="font-semibold text-slate-300">Structure Label</span>
+              <span className="font-medium text-[#334155]">Structure Label</span>
               <input
                 type="text"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-100"
+                className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2.5 py-1.5 text-[#111827] outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/15"
               />
             </label>
 
-            <div className="space-y-1">
-              <span className="font-semibold text-slate-300">Load Structure (.pdb / .cif / .sdf)</span>
+            <div className="space-y-1.5">
+              <span className="font-medium text-[#334155]">Load Structure (.pdb / .cif / .sdf)</span>
               <div className="flex gap-1.5">
                 <button
                   type="button"
@@ -220,7 +220,7 @@ export function Mol3dStudioModal({
                     setContent(sample_pdb_structure());
                     setRepresentation('cartoon');
                   }}
-                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1.5 hover:bg-slate-700"
+                  className="flex-1 rounded-lg border border-[#E2E7EF] bg-[#F7F8FA] px-2 py-1.5 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-white"
                 >
                   Sample PDB
                 </button>
@@ -232,11 +232,11 @@ export function Mol3dStudioModal({
                     setContent(sample_sdf_structure());
                     setRepresentation('ball_and_stick');
                   }}
-                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1.5 hover:bg-slate-700"
+                  className="flex-1 rounded-lg border border-[#E2E7EF] bg-[#F7F8FA] px-2 py-1.5 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-white"
                 >
                   Sample SDF
                 </button>
-                <label className="flex-1 cursor-pointer rounded border border-sky-500/40 bg-sky-500/20 px-2 py-1.5 text-center text-sky-200 hover:bg-sky-500/30">
+                <label className="flex-1 cursor-pointer rounded-lg border border-[#1A73E8]/30 bg-[#E8F1FD] px-2 py-1.5 text-center font-medium text-[#1A73E8] transition hover:bg-[#D8E8FC]">
                   Upload File
                   <input
                     type="file"
@@ -248,20 +248,20 @@ export function Mol3dStudioModal({
               </div>
             </div>
 
-            <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/60 p-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-300">
-                  Fetch by ID (Cached RCSB PDB / AlphaFold)
+            <div className="space-y-2 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-[#334155]">
+                  Fetch by ID (Cached RCSB / AlphaFold)
                 </span>
-                <div className="flex overflow-hidden rounded border border-slate-700 text-[10px]">
+                <div className="flex shrink-0 overflow-hidden rounded-lg border border-[#E2E7EF] bg-white p-0.5 text-[10px]">
                   <button
                     type="button"
                     data-testid="provider-rcsb"
                     onClick={() => setRemoteProvider('rcsb_pdb')}
-                    className={`px-1.5 py-0.5 ${
+                    className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
                       remoteProvider === 'rcsb_pdb'
-                        ? 'bg-sky-500/30 text-sky-200'
-                        : 'bg-slate-800 text-slate-400'
+                        ? 'bg-[#1A73E8] text-white'
+                        : 'text-[#64748B] hover:text-[#111827]'
                     }`}
                   >
                     RCSB PDB
@@ -270,10 +270,10 @@ export function Mol3dStudioModal({
                     type="button"
                     data-testid="provider-alphafold"
                     onClick={() => setRemoteProvider('alphafold')}
-                    className={`px-1.5 py-0.5 ${
+                    className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
                       remoteProvider === 'alphafold'
-                        ? 'bg-teal-500/30 text-teal-200'
-                        : 'bg-slate-800 text-slate-400'
+                        ? 'bg-[#1A73E8] text-white'
+                        : 'text-[#64748B] hover:text-[#111827]'
                     }`}
                   >
                     AlphaFold
@@ -287,47 +287,47 @@ export function Mol3dStudioModal({
                   value={accessionInput}
                   onChange={(e) => setAccessionInput(e.target.value)}
                   placeholder={remoteProvider === 'alphafold' ? 'UniProt ID (P69905)' : 'PDB ID (1CRN)'}
-                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                  className="flex-1 rounded-lg border border-[#D8E0EA] bg-white px-2.5 py-1 text-[#111827] outline-none focus:border-[#1A73E8]"
                 />
                 <button
                   type="button"
                   data-testid="btn-fetch-structure"
                   disabled={fetchingRemote}
                   onClick={() => void handleFetchRemote()}
-                  className="rounded border border-teal-500/40 bg-teal-500/20 px-2.5 py-1 font-medium text-teal-200 hover:bg-teal-500/30 disabled:opacity-40"
+                  className="rounded-lg border border-[#1A73E8] bg-[#E8F1FD] px-3 py-1 font-medium text-[#1A73E8] transition hover:bg-[#D8E8FC] disabled:opacity-40"
                 >
                   {fetchingRemote ? 'Fetching...' : 'Fetch'}
                 </button>
               </div>
-              <div className="flex items-center gap-1 text-[10px] text-slate-400">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#64748B]">
                 <span>Quick IDs:</span>
                 <button
                   type="button"
                   onClick={() => void handleFetchRemote('rcsb_pdb', '1CRN')}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700"
+                  className="rounded-md border border-[#E2E7EF] bg-white px-1.5 py-0.5 font-medium text-[#1A73E8] hover:border-[#1A73E8]/40"
                 >
                   1CRN
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleFetchRemote('rcsb_pdb', '4HHB')}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-sky-300 hover:bg-slate-700"
+                  className="rounded-md border border-[#E2E7EF] bg-white px-1.5 py-0.5 font-medium text-[#1A73E8] hover:border-[#1A73E8]/40"
                 >
                   4HHB
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleFetchRemote('alphafold', 'P69905')}
-                  className="rounded bg-slate-800 px-1.5 py-0.5 text-teal-300 hover:bg-slate-700"
+                  className="rounded-md border border-[#E2E7EF] bg-white px-1.5 py-0.5 font-medium text-[#0D9488] hover:border-[#0D9488]/40"
                 >
                   AF:P69905
                 </button>
               </div>
-              {fetchNotice && <div className="text-[10px] text-emerald-300">{fetchNotice}</div>}
+              {fetchNotice && <div className="text-[10px] font-medium text-[#0F9D58]">{fetchNotice}</div>}
             </div>
 
-            <div className="space-y-1">
-              <span className="font-semibold text-slate-300">Representation</span>
+            <div className="space-y-1.5">
+              <span className="font-medium text-[#334155]">Representation</span>
               <div className="grid grid-cols-3 gap-1.5">
                 {(
                   [
@@ -340,10 +340,10 @@ export function Mol3dStudioModal({
                     key={key}
                     type="button"
                     onClick={() => setRepresentation(key)}
-                    className={`rounded border px-2 py-1.5 font-medium ${
+                    className={`rounded-lg border px-2 py-1.5 font-medium transition ${
                       representation === key
-                        ? 'border-teal-400 bg-teal-500/20 text-teal-200'
-                        : 'border-slate-700 bg-slate-800 text-slate-300'
+                        ? 'border-[#1A73E8] bg-[#E8F1FD] text-[#1A73E8]'
+                        : 'border-[#E2E7EF] bg-white text-[#475569] hover:bg-[#F7F8FA]'
                     }`}
                   >
                     {title}
@@ -352,20 +352,21 @@ export function Mol3dStudioModal({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-slate-300">
+            <label className="flex items-center gap-2 text-[#334155]">
               <input
                 type="checkbox"
                 checked={showLigands}
                 onChange={(e) => setShowLigands(e.target.checked)}
+                className="accent-[#1A73E8]"
               />
               Highlight HETATM Ligands
             </label>
 
-            <div className="mt-auto flex justify-end gap-2 border-t border-slate-800 pt-3">
+            <div className="mt-auto flex justify-end gap-2 border-t border-[#E2E7EF] pt-3">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-slate-300"
+                className="rounded-lg border border-[#E2E7EF] bg-white px-3.5 py-1.5 font-medium text-[#475569] hover:bg-[#F7F8FA]"
               >
                 Cancel
               </button>
@@ -383,7 +384,7 @@ export function Mol3dStudioModal({
                     camera_quaternion: quat,
                   })
                 }
-                className="rounded bg-teal-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-teal-400 disabled:opacity-40"
+                className="rounded-lg bg-[#1A73E8] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#155EC0] disabled:opacity-40"
               >
                 Bake to 2D Canvas
               </button>

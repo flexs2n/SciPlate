@@ -53,7 +53,7 @@ async function run() {
     await page.getByRole('button', { name: /kinase_box/ }).waitFor({ state: 'visible', timeout: 15000 });
     await page.getByRole('button', { name: 'templates', exact: true }).click();
     await page.getByTestId('tpl-gpcr_signaling').click();
-    await page.getByRole('button', { name: 'tools', exact: true }).click();
+    await page.getByRole('button', { name: 'icons', exact: true }).click();
     await page.waitForTimeout(450);
     await page.screenshot({ path: path.join(outDir, 'studio-overview.png') });
 

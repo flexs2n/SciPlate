@@ -55,6 +55,32 @@ import {
   watchNativeBiofig,
   type IconPackStatus,
 } from './tauriBridge';
+import {
+  AntibodyGlyph,
+  ArrowGlyph,
+  BracketGlyph,
+  BrushGlyph,
+  BrushPreviewSvg,
+  Cube3dGlyph,
+  CursorGlyph,
+  CurvedTextGlyph,
+  EraserGlyph,
+  ExportGlyph,
+  GraphGlyph,
+  GridGlyph,
+  IconLibraryGlyph,
+  ImageGlyph,
+  LoupeGlyph,
+  PenGlyph,
+  RedoGlyph,
+  SciPlateLogo,
+  ScissorsGlyph,
+  SymbolGlyph,
+  TableGlyph,
+  TemplateGlyph,
+  TextGlyph,
+  UndoGlyph,
+} from './uiIcons';
 import type {
   BezierPath,
   BiofigDocument,
@@ -79,7 +105,7 @@ import type {
   TextSpan,
 } from './types';
 
-type LeftTab = 'tools' | 'icons' | 'templates' | 'symbols';
+type LeftTab = 'icons' | 'brushes' | 'templates' | 'symbols';
 type RightTab = 'inspector' | 'preflight';
 type CreditTab = 'plain' | 'markdown' | 'bibtex';
 
@@ -169,7 +195,9 @@ export function App() {
   const [canRedo, setCanRedo] = useState(false);
 
   const [tool, setTool] = useState<StudioTool>('select');
-  const [leftTab, setLeftTab] = useState<LeftTab>('tools');
+  const [leftTab, setLeftTab] = useState<LeftTab>('icons');
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState<boolean>(true);
+  const [exportMenuOpen, setExportMenuOpen] = useState<boolean>(false);
   const [rightTab, setRightTab] = useState<RightTab>('inspector');
   const [creditTab, setCreditTab] = useState<CreditTab>('plain');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -2183,29 +2211,41 @@ export function App() {
     );
   };
 
+  const selectRailTab = (tab: LeftTab) => {
+    setLeftTab(tab);
+    setLeftDrawerOpen(true);
+  };
+
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px]">
-        <div className="flex shrink-0 items-center gap-1.5">
-          <span className="shrink-0 rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
-            SciPlate v2.0
-          </span>
-          <div className="flex shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-800">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#ECEFF4] text-[#111827]">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[#E2E7EF] bg-white px-3 text-xs">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <SciPlateLogo className="h-6 w-6" />
+            <span className="text-[13px] font-semibold tracking-tight text-[#111827]">
+              SciPlate v2.0
+            </span>
+          </div>
+
+          <div className="h-5 w-px bg-[#E2E7EF]" />
+
+          <div className="flex shrink-0 items-center rounded-lg border border-[#E2E7EF] bg-[#F7F8FA] p-0.5">
             {(['illustration', 'poster', 'slides'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => switchMode(m)}
-                className={`px-2 py-1 text-[11px] font-semibold capitalize ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium capitalize transition ${
                   doc?.document_mode === m
-                    ? 'bg-sky-500/30 text-sky-200'
-                    : 'text-slate-400 hover:text-slate-200'
+                    ? 'bg-white text-[#1A73E8] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#111827]'
                 }`}
               >
                 {m}
               </button>
             ))}
           </div>
+
           {activeBoard?.poster_layout && (
             <button
               type="button"
@@ -2223,35 +2263,40 @@ export function App() {
                   `Auto-reflowed poster to ${nextOrientation}`
                 );
               }}
-              className="rounded border border-amber-500/40 bg-amber-500/20 px-2 py-1 font-medium text-amber-200 hover:bg-amber-500/30"
+              className="shrink-0 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800 transition hover:bg-amber-100"
             >
               Reflow {activeBoard.poster_layout.orientation === 'landscape' ? '→ Portrait (2-col)' : '→ Landscape (3-col)'}
             </button>
           )}
-          <button
-            type="button"
-            data-testid="btn-undo"
-            disabled={!canUndo}
-            onClick={() => {
-              editorRef.current?.undo();
-              refreshView();
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            data-testid="btn-redo"
-            disabled={!canRedo}
-            onClick={() => {
-              editorRef.current?.redo();
-              refreshView();
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700 disabled:opacity-40"
-          >
-            Redo
-          </button>
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              data-testid="btn-undo"
+              title="Undo (Ctrl+Z)"
+              disabled={!canUndo}
+              onClick={() => {
+                editorRef.current?.undo();
+                refreshView();
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#111827] disabled:opacity-35"
+            >
+              <UndoGlyph />
+            </button>
+            <button
+              type="button"
+              data-testid="btn-redo"
+              title="Redo (Ctrl+Y)"
+              disabled={!canRedo}
+              onClick={() => {
+                editorRef.current?.redo();
+                refreshView();
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#111827] disabled:opacity-35"
+            >
+              <RedoGlyph />
+            </button>
+          </div>
 
           {doc && (
             <select
@@ -2271,7 +2316,7 @@ export function App() {
                   );
                 }
               }}
-              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-200"
+              className="h-7 max-w-[165px] rounded-lg border border-[#E2E7EF] bg-[#FAFBFD] px-2 text-[11px] text-[#334155] outline-none hover:border-[#CBD5E1] focus:border-[#1A73E8]"
             >
               {presets.map((p) => (
                 <option key={p.preset} value={p.preset}>
@@ -2293,7 +2338,7 @@ export function App() {
                   `SPDX Firewall policy set to ${e.target.value}`
                 );
               }}
-              className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-200"
+              className="h-7 rounded-lg border border-[#E2E7EF] bg-[#FAFBFD] px-2 text-[11px] text-[#334155] outline-none hover:border-[#CBD5E1] focus:border-[#1A73E8]"
             >
               <option value="CC_BY_SAFE">SPDX: CC_BY_SAFE</option>
               <option value="CC0_ONLY">SPDX: CC0_ONLY</option>
@@ -2302,67 +2347,11 @@ export function App() {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-slate-400">
-            WASM {wasmMs.toFixed(2)} ms
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              const next = Math.max(0.6, +(zoom - 0.15).toFixed(2));
-              setZoom(next);
-              refreshView(tool, selectedIds, next);
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
-          >
-            -
-          </button>
-          <span className="w-10 text-center font-mono">{Math.round(zoom * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => {
-              const next = Math.min(4.0, +(zoom + 0.15).toFixed(2));
-              setZoom(next);
-              refreshView(tool, selectedIds, next);
-            }}
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
-          >
-            +
-          </button>
-          <button
-            type="button"
-            onClick={resetViewport}
-            title="Reset Zoom & Pan (0)"
-            className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700"
-          >
-            {panMm.x !== 0 || panMm.y !== 0 ? 'Reset Pan' : '1:1'}
-          </button>
-          <button
-            type="button"
-            data-testid="btn-graphing"
-            onClick={() => {
-              setEditingPlotNode(null);
-              setGraphModalOpen(true);
-            }}
-            className="rounded border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/30"
-          >
-            Graphing Studio
-          </button>
-          <button
-            type="button"
-            data-testid="btn-mol3d"
-            onClick={() => {
-              setEditingMolNode(null);
-              setMolModalOpen(true);
-            }}
-            className="rounded border border-violet-500/40 bg-violet-500/20 px-2.5 py-1 font-medium text-violet-200 hover:bg-violet-500/30"
-          >
-            3D PDB Studio
-          </button>
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={handleOpenBiofig}
-            className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 hover:bg-slate-700"
+            className="rounded-lg border border-[#E2E7EF] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334155] transition hover:bg-[#F7F8FA]"
           >
             Open
           </button>
@@ -2376,39 +2365,19 @@ export function App() {
           <button
             type="button"
             onClick={handleSaveBiofig}
-            className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 hover:bg-slate-700"
+            className="rounded-lg border border-[#E2E7EF] bg-white px-2.5 py-1 text-[11px] font-medium text-[#334155] transition hover:bg-[#F7F8FA]"
           >
             Save .biofig
           </button>
-          <button
-            type="button"
-            onClick={handleExportSvg}
-            className="rounded border border-sky-500/40 bg-sky-500/20 px-2.5 py-1 font-medium text-sky-200 hover:bg-sky-500/30"
-          >
-            Export SVG
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPptx}
-            className="rounded border border-orange-500/40 bg-orange-500/20 px-2.5 py-1 font-medium text-orange-200 hover:bg-orange-500/30"
-          >
-            Export .pptx
-          </button>
-          <button
-            type="button"
-            onClick={handleNativeExport}
-            className="rounded border border-teal-500/40 bg-teal-500/20 px-2.5 py-1 font-medium text-teal-200 hover:bg-teal-500/30"
-          >
-            Publication Export
-          </button>
+
           {preflight && (
             <button
               type="button"
               onClick={() => setRightTab('preflight')}
-              className={`rounded-full px-2.5 py-0.5 font-semibold ${
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
                 preflight.passed
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-rose-500/20 text-rose-300'
+                  ? 'border-emerald-200 bg-emerald-50 text-[#0F9D58] hover:bg-emerald-100'
+                  : 'border-rose-200 bg-rose-50 text-[#D93025] hover:bg-rose-100'
               }`}
             >
               {preflight.passed
@@ -2416,524 +2385,717 @@ export function App() {
                 : `${preflight.error_count} Error(s)`}
             </button>
           )}
+
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="btn-export-menu"
+              onClick={() => setExportMenuOpen((v) => !v)}
+              className="flex items-center gap-1.5 rounded-lg bg-[#1A73E8] px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs transition hover:bg-[#155EC0]"
+            >
+              <ExportGlyph className="h-3.5 w-3.5" />
+              <span>Export Figure</span>
+            </button>
+            {exportMenuOpen && (
+              <div className="absolute right-0 top-9 z-50 w-52 rounded-xl border border-[#E2E7EF] bg-white p-1.5 text-xs shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    handleExportSvg();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#111827] hover:bg-[#F7F8FA]"
+                >
+                  <span className="font-medium">Export SVG</span>
+                  <span className="text-[10px] text-[#64748B]">Vector</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void handleExportPptx();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#111827] hover:bg-[#F7F8FA]"
+                >
+                  <span className="font-medium">Export .pptx</span>
+                  <span className="text-[10px] text-[#64748B]">Slides</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void handleNativeExport();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#1A73E8] hover:bg-[#E8F1FD]"
+                >
+                  <span className="font-semibold">Publication Export</span>
+                  <span className="text-[10px]">600 DPI</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[#E2E7EF] bg-[#FAFBFD] px-3 text-[11px]">
+        <div className="flex shrink-0 items-center gap-1">
+          <ToolbarIconBtn testId="tool-select" active={tool === 'select'} title="Select (V)" label="Select" onClick={() => setTool('select')}>
+            <CursorGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-connect" active={tool === 'connect'} title="Connect Pathway (C)" label="Arrow" onClick={() => setTool('connect')}>
+            <ArrowGlyph />
+          </ToolbarIconBtn>
+          {tool === 'connect' && (
+            <select
+              value={connectorArrow}
+              onChange={(e) =>
+                setConnectorArrow(
+                  e.target.value as 'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
+                )
+              }
+              className="h-7 rounded-lg border border-[#1A73E8]/40 bg-[#E8F1FD] px-1.5 text-[11px] font-medium text-[#1A73E8] outline-none"
+            >
+              <option value="activation_arrow">Activation (→)</option>
+              <option value="inhibition_t_bar">Inhibition (⊣)</option>
+              <option value="open_arrow">Open Arrow</option>
+            </select>
+          )}
+          <ToolbarIconBtn testId="tool-draw_membrane" active={tool === 'draw_membrane'} title="Draw Phospholipid Bilayer (M)" label="Bilayer" onClick={() => setTool('draw_membrane')}>
+            <BrushGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-draw_pen" active={tool === 'draw_pen'} title="Bezier Pen Path (P)" label="Pen" onClick={() => setTool('draw_pen')}>
+            <PenGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-draw_curved_text" active={tool === 'draw_curved_text'} title="Curved Text Along Path" label="Curved" onClick={() => setTool('draw_curved_text')}>
+            <CurvedTextGlyph />
+          </ToolbarIconBtn>
+
+          <div className="mx-1 h-5 w-px bg-[#E2E7EF]" />
+
+          <ToolbarIconBtn testId="tool-add_text" active={tool === 'add_text'} title="Insert Rich Text (T)" label="Text" onClick={() => setTool('add_text')}>
+            <TextGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-add_table" active={tool === 'add_table'} title="Insert Scientific Table" label="Table" onClick={() => setTool('add_table')}>
+            <TableGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-add_antibody" active={tool === 'add_antibody'} title="Insert IgG Antibody" label="IgG" onClick={() => setTool('add_antibody')}>
+            <AntibodyGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-add_zoom_loupe" active={tool === 'add_zoom_loupe'} title="Insert Zoom Loupe Callout" label="Loupe" onClick={() => setTool('add_zoom_loupe')}>
+            <LoupeGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-add_brace" active={tool === 'add_brace'} title="Insert Domain Bracket" label="Bracket" onClick={() => setTool('add_brace')}>
+            <BracketGlyph />
+          </ToolbarIconBtn>
+
+          <div className="mx-1 h-5 w-px bg-[#E2E7EF]" />
+
+          <ToolbarIconBtn testId="tool-scissors" active={tool === 'scissors'} title="Scissors Cut Bilayer (X)" onClick={() => setTool('scissors')}>
+            <ScissorsGlyph />
+          </ToolbarIconBtn>
+          <ToolbarIconBtn testId="tool-eraser" active={tool === 'eraser'} title="Non-Destructive Vector Eraser (E)" onClick={() => setTool('eraser')}>
+            <EraserGlyph />
+          </ToolbarIconBtn>
+
+          <div className="mx-1 h-5 w-px bg-[#E2E7EF]" />
+
+          <button
+            type="button"
+            data-testid="btn-auto-label-panels"
+            title="Auto-label figure panels A, B, C, D"
+            onClick={() =>
+              execute(
+                {
+                  command: 'auto_label_panels',
+                  artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                  node_ids: selectedIds,
+                  font_size_pt: 11.0,
+                  uppercase: true,
+                },
+                'Auto-labeled figure panels (A, B, C...)'
+              )
+            }
+            className="h-7 rounded-lg border border-[#E2E7EF] bg-white px-2 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-[#F7F8FA]"
+          >
+            A–D
+          </button>
+          <button
+            type="button"
+            data-testid="btn-grid-2x2"
+            title="Arrange panels into 2×2 publication grid"
+            onClick={() =>
+              execute(
+                {
+                  command: 'arrange_panel_grid',
+                  artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                  node_ids: selectedIds,
+                  columns: 2,
+                  gutter_mm: 8.0,
+                  margin_mm: 10.0,
+                },
+                'Arranged panels into 2×2 publication grid'
+              )
+            }
+            className="flex h-7 items-center gap-1 rounded-lg border border-[#E2E7EF] bg-white px-2 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-[#F7F8FA]"
+          >
+            <GridGlyph className="h-3.5 w-3.5" />
+            <span>2×2</span>
+          </button>
+          <button
+            type="button"
+            data-testid="btn-unify-typography"
+            title="Unify figure typography to 8pt Liberation Sans & 0.35mm strokes"
+            onClick={() =>
+              execute(
+                {
+                  command: 'unify_figure_typography',
+                  artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                  font_family: 'Liberation Sans',
+                  font_size_pt: 8.0,
+                  stroke_width_mm: 0.35,
+                },
+                'Unified typography (8 pt Liberation Sans) & 0.35 mm strokes'
+              )
+            }
+            className="h-7 rounded-lg border border-[#E2E7EF] bg-white px-2 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-[#F7F8FA]"
+          >
+            8pt
+          </button>
+          <label
+            title="Import Western Blot / Microscopy Image with Scale Bar"
+            className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-[#E2E7EF] bg-white px-2 font-medium text-[#334155] transition hover:border-[#CBD5E1] hover:bg-[#F7F8FA]"
+          >
+            <ImageGlyph className="h-3.5 w-3.5" />
+            <span>Micrograph</span>
+            <input
+              type="file"
+              accept=".png,.jpg,.jpeg,.webp,image/*"
+              onChange={handleImageUpload}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="btn-graphing"
+            onClick={() => {
+              setEditingPlotNode(null);
+              setGraphModalOpen(true);
+            }}
+            className="flex h-7 items-center gap-1.5 rounded-lg border border-[#D8E0EA] bg-white px-2.5 font-medium text-[#111827] shadow-2xs transition hover:border-[#1A73E8] hover:text-[#1A73E8]"
+          >
+            <GraphGlyph className="h-3.5 w-3.5 text-[#0F9D58]" />
+            <span>Graphing Studio</span>
+          </button>
+          <button
+            type="button"
+            data-testid="btn-mol3d"
+            onClick={() => {
+              setEditingMolNode(null);
+              setMolModalOpen(true);
+            }}
+            className="flex h-7 items-center gap-1.5 rounded-lg border border-[#D8E0EA] bg-white px-2.5 font-medium text-[#111827] shadow-2xs transition hover:border-[#1A73E8] hover:text-[#1A73E8]"
+          >
+            <Cube3dGlyph className="h-3.5 w-3.5 text-[#1A73E8]" />
+            <span>3D PDB Studio</span>
+          </button>
+        </div>
+      </div>
+
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-72 shrink-0 flex-col border-r border-slate-800 bg-slate-900 text-xs">
-          <div className="grid grid-cols-4 border-b border-slate-800">
-            {(['tools', 'icons', 'templates', 'symbols'] as LeftTab[]).map((tab) => (
+        <nav className="flex w-[62px] shrink-0 flex-col items-center gap-1 border-r border-[#E2E7EF] bg-white py-2.5 text-[10px]">
+          {(
+            [
+              ['icons', <IconLibraryGlyph key="i" className="h-5 w-5" />],
+              ['brushes', <BrushGlyph key="b" className="h-5 w-5" />],
+              ['templates', <TemplateGlyph key="t" className="h-5 w-5" />],
+              ['symbols', <SymbolGlyph key="s" className="h-5 w-5" />],
+            ] as const
+          ).map(([tab, icon]) => {
+            const active = leftDrawerOpen && leftTab === tab;
+            return (
               <button
                 key={tab}
                 type="button"
-                onClick={() => setLeftTab(tab)}
-                className={`py-2 text-[10px] font-semibold uppercase tracking-wide ${
-                  leftTab === tab
-                    ? 'border-b-2 border-sky-400 text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
+                onClick={() => selectRailTab(tab)}
+                className={`relative flex w-12 flex-col items-center gap-1 rounded-xl py-2 font-medium capitalize transition ${
+                  active
+                    ? 'bg-[#E8F1FD] text-[#1A73E8]'
+                    : 'text-[#64748B] hover:bg-[#F7F8FA] hover:text-[#111827]'
                 }`}
               >
-                {tab}
+                {icon}
+                <span>{tab}</span>
               </button>
-            ))}
-          </div>
+            );
+          })}
+          <button
+            type="button"
+            title={leftDrawerOpen ? 'Collapse Library Drawer' : 'Expand Library Drawer'}
+            onClick={() => setLeftDrawerOpen((v) => !v)}
+            className="mt-auto flex h-8 w-8 items-center justify-center rounded-lg text-xs text-[#64748B] hover:bg-[#F7F8FA] hover:text-[#111827]"
+          >
+            {leftDrawerOpen ? '«' : '»'}
+          </button>
+        </nav>
 
-          <div className="flex-1 overflow-y-auto p-3">
-            {leftTab === 'tools' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-1.5">
-                  <ToolBtn testId="tool-select" active={tool === 'select'} label="Select (V)" onClick={() => setTool('select')} />
-                  <ToolBtn testId="tool-connect" active={tool === 'connect'} label="Connect (C)" onClick={() => setTool('connect')} />
-                  <ToolBtn testId="tool-draw_membrane" active={tool === 'draw_membrane'} label="Draw Bilayer (M)" onClick={() => setTool('draw_membrane')} />
-                  <ToolBtn testId="tool-draw_dna" active={tool === 'draw_dna'} label="Draw DNA" onClick={() => setTool('draw_dna')} />
-                  <ToolBtn testId="tool-draw_rna" active={tool === 'draw_rna'} label="Draw RNA" onClick={() => setTool('draw_rna')} />
-                  <ToolBtn testId="tool-draw_vessel" active={tool === 'draw_vessel'} label="Draw Vessel" onClick={() => setTool('draw_vessel')} />
-                  <ToolBtn testId="tool-draw_cells" active={tool === 'draw_cells'} label="Draw Cells" onClick={() => setTool('draw_cells')} />
-                  <ToolBtn testId="tool-draw_pen" active={tool === 'draw_pen'} label="Pen Path (P)" onClick={() => setTool('draw_pen')} />
-                  <ToolBtn testId="tool-draw_curved_text" active={tool === 'draw_curved_text'} label="Curved Text" onClick={() => setTool('draw_curved_text')} />
-                  <ToolBtn testId="tool-scissors" active={tool === 'scissors'} label="Scissors (X)" onClick={() => setTool('scissors')} />
-                  <ToolBtn testId="tool-eraser" active={tool === 'eraser'} label="Eraser (E)" onClick={() => setTool('eraser')} />
-                  <ToolBtn testId="tool-add_antibody" active={tool === 'add_antibody'} label="+ Antibody" onClick={() => setTool('add_antibody')} />
-                  <ToolBtn testId="tool-add_text" active={tool === 'add_text'} label="+ Text (T)" onClick={() => setTool('add_text')} />
-                  <ToolBtn testId="tool-add_table" active={tool === 'add_table'} label="+ Table" onClick={() => setTool('add_table')} />
-                  <ToolBtn testId="tool-add_zoom_loupe" active={tool === 'add_zoom_loupe'} label="+ Zoom Loupe" onClick={() => setTool('add_zoom_loupe')} />
-                  <ToolBtn testId="tool-add_brace" active={tool === 'add_brace'} label="+ Bracket" onClick={() => setTool('add_brace')} />
-                </div>
+        {leftDrawerOpen && (
+          <aside className="flex w-72 shrink-0 flex-col border-r border-[#E2E7EF] bg-white text-xs">
+            <div className="flex-1 overflow-y-auto p-3">
+              {leftTab === 'icons' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-[#111827]">
+                      Scientific Icon Library
+                    </span>
+                    <span className="rounded-full bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-semibold text-[#1A73E8]">
+                      {packStatus ? packStatus.installed_count.toLocaleString() : icons.length}
+                    </span>
+                  </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="btn-auto-label-panels"
-                    onClick={() =>
-                      execute(
-                        {
-                          command: 'auto_label_panels',
-                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
-                          node_ids: selectedIds,
-                          font_size_pt: 11.0,
-                          uppercase: true,
-                        },
-                        'Auto-labeled figure panels (A, B, C...)'
+                  <input
+                    type="search"
+                    value={iconQuery}
+                    onChange={(e) => setIconQuery(e.target.value)}
+                    placeholder="FTS5 search icons (DNA, receptor...)"
+                    className="w-full rounded-lg border border-[#D8E0EA] bg-[#FAFBFD] px-3 py-1.5 text-xs text-[#111827] placeholder-[#94A3B8] outline-none transition focus:border-[#1A73E8] focus:bg-white focus:ring-2 focus:ring-[#1A73E8]/15"
+                  />
+
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        ['All', ''],
+                        ['Cell', 'cell'],
+                        ['Immune', 'antibody'],
+                        ['DNA', 'dna'],
+                        ['Receptor', 'receptor'],
+                        ['Lab', 'micro'],
+                      ] as const
+                    ).map(([label, q]) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setIconQuery(q)}
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium transition ${
+                          iconQuery.toLowerCase() === q
+                            ? 'bg-[#1A73E8] text-white'
+                            : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {(recentIcons.length > 0 || favoriteIconIds.length > 0) && (
+                    <div className="space-y-1.5 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                        Recent &amp; Pinned ({favoriteIconIds.length} ★)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {recentIcons.slice(0, 6).map((rec) => (
+                          <button
+                            key={`recent_${rec.id}`}
+                            type="button"
+                            title={rec.name}
+                            onClick={() => placeRegistryIcon(rec)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E7EF] bg-white p-1 transition hover:border-[#1A73E8] hover:shadow-xs"
+                          >
+                            <img
+                              src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rec.svg_inline)}`}
+                              alt={rec.name}
+                              className="h-full w-full object-contain"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {icons
+                      .slice()
+                      .sort(
+                        (a, b) =>
+                          Number(favoriteIconIds.includes(b.id)) -
+                          Number(favoriteIconIds.includes(a.id))
                       )
-                    }
-                    className="rounded border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 font-medium text-sky-200 hover:bg-sky-500/25"
-                  >
-                    Auto-Label A–D
-                  </button>
-                  <label className="cursor-pointer rounded border border-violet-500/40 bg-violet-500/15 px-2 py-1.5 text-center font-medium text-violet-200 hover:bg-violet-500/25">
-                    + Micrograph / Gel
+                      .map((icon) => {
+                        const isFav = favoriteIconIds.includes(icon.id);
+                        return (
+                          <div
+                            key={icon.id}
+                            className="group relative flex flex-col rounded-xl border border-[#E2E7EF] bg-white p-1.5 transition hover:border-[#1A73E8] hover:shadow-sm"
+                          >
+                            <button
+                              type="button"
+                              title={isFav ? 'Unfavorite' : 'Pin favorite'}
+                              onClick={() => toggleFavoriteIcon(icon.id)}
+                              className={`absolute right-1 top-1 z-10 rounded px-0.5 text-[11px] leading-none transition ${
+                                isFav
+                                  ? 'text-amber-500'
+                                  : 'text-[#CBD5E1] opacity-0 hover:text-amber-500 group-hover:opacity-100'
+                              }`}
+                            >
+                              {isFav ? '★' : '☆'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => placeRegistryIcon(icon)}
+                              className="flex flex-col items-center gap-1 text-center"
+                            >
+                              <div className="flex h-14 w-full items-center justify-center rounded-lg bg-[#FAFBFD] p-1.5">
+                                <img
+                                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg_inline)}`}
+                                  alt={icon.name}
+                                  loading="lazy"
+                                  className="h-full w-full object-contain"
+                                />
+                              </div>
+                              <span className="w-full truncate text-[10px] font-medium text-[#1E293B]">
+                                {icon.name}
+                              </span>
+                              <span className="rounded bg-emerald-50 px-1 py-0.5 text-[8px] font-medium text-[#0F9D58]">
+                                {icon.spdx}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  <label className="block cursor-pointer rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAFBFD] px-3 py-2 text-center text-[11px] font-medium text-[#475569] transition hover:border-[#1A73E8] hover:bg-[#E8F1FD]/40 hover:text-[#1A73E8]">
+                    Import Local SVG (Oklab + Quarantine)
                     <input
                       type="file"
-                      accept=".png,.jpg,.jpeg,.webp,image/*"
-                      onChange={handleImageUpload}
+                      accept=".svg,image/svg+xml"
+                      onChange={handleLocalSvgUpload}
                       className="hidden"
                     />
                   </label>
-                  <button
-                    type="button"
-                    data-testid="btn-grid-2x2"
-                    onClick={() =>
-                      execute(
-                        {
-                          command: 'arrange_panel_grid',
-                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
-                          node_ids: selectedIds,
-                          columns: 2,
-                          gutter_mm: 8.0,
-                          margin_mm: 10.0,
-                        },
-                        'Arranged panels into 2×2 publication grid'
-                      )
-                    }
-                    className="rounded border border-teal-500/40 bg-teal-500/15 px-2 py-1.5 font-medium text-teal-200 hover:bg-teal-500/25"
-                  >
-                    2×2 Panel Grid
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="btn-unify-typography"
-                    onClick={() =>
-                      execute(
-                        {
-                          command: 'unify_figure_typography',
-                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
-                          font_family: 'Liberation Sans',
-                          font_size_pt: 8.0,
-                          stroke_width_mm: 0.35,
-                        },
-                        'Unified typography (8 pt Liberation Sans) & 0.35 mm strokes'
-                      )
-                    }
-                    className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 font-medium text-amber-200 hover:bg-amber-500/25"
-                  >
-                    Unify 8pt / 0.35mm
-                  </button>
-                </div>
 
-                {tool === 'connect' && (
-                  <div className="space-y-1 rounded border border-sky-500/30 bg-sky-500/10 p-2">
-                    <div className="text-[10px] font-semibold uppercase text-sky-300">
-                      Connector Arrowhead
+                  <div className="space-y-1.5 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[#111827]">Open Icon Pack</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                          packStatus?.full_pack_installed
+                            ? 'bg-emerald-50 text-[#0F9D58]'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {packStatus?.full_pack_installed ? 'Full FTS5' : 'Starter'}
+                      </span>
                     </div>
-                    <select
-                      value={connectorArrow}
-                      onChange={(e) =>
-                        setConnectorArrow(
-                          e.target.value as 'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
-                        )
-                      }
-                      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                    {packStatus && (
+                      <div className="truncate text-[10px] text-[#64748B]">{packStatus.source}</div>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="btn-install-icon-pack"
+                      disabled={installingPack}
+                      onClick={() => void handleInstallFullIconPack()}
+                      className="w-full rounded-lg border border-[#1A73E8]/30 bg-[#E8F1FD] py-1.5 text-[11px] font-semibold text-[#1A73E8] transition hover:bg-[#D8E8FC] disabled:opacity-40"
                     >
-                      <option value="activation_arrow">Activation Arrow (→)</option>
-                      <option value="inhibition_t_bar">Inhibition T-Bar (⊣)</option>
-                      <option value="open_arrow">Open Arrow</option>
-                    </select>
-                  </div>
-                )}
-
-                <div className="rounded border border-slate-800 bg-slate-950/60 p-2 text-[10px] leading-relaxed text-slate-400">
-                  Drag empty canvas for marquee select · Drag nodes for smart snap guides (Alt bypasses) · Ctrl+G / Ctrl+Shift+G group · Double-click text/table/3D/plot to edit · Ctrl+D duplicate · Arrows nudge
-                </div>
-
-                <label className="flex items-center gap-2 text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={showHandles}
-                    onChange={(e) => {
-                      setShowHandles(e.target.checked);
-                    }}
-                  />
-                  Show Membrane Bezier Handles
-                </label>
-
-                {doc && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const mem = doc.nodes.find((n) => n.node_type === 'membrane');
-                      if (mem) {
-                        execute(
-                          { command: 'explode_membrane', membrane_id: mem.id },
-                          `Exploded ${mem.id} into static vector lipids`
-                        );
-                      }
-                    }}
-                    className="w-full rounded border border-amber-500/40 bg-amber-500/15 py-1.5 font-medium text-amber-200 hover:bg-amber-500/25"
-                  >
-                    Explode Active Bilayer
-                  </button>
-                )}
-              </div>
-            )}
-
-            {leftTab === 'icons' && (
-              <div className="space-y-3">
-                <div className="space-y-1.5 rounded border border-slate-800 bg-slate-950/70 p-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-slate-200">
-                      Open Icon Pack ({packStatus ? packStatus.installed_count.toLocaleString() : icons.length})
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${
-                        packStatus?.full_pack_installed
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                      }`}
-                    >
-                      {packStatus?.full_pack_installed ? 'Full FTS5' : 'Starter'}
-                    </span>
-                  </div>
-                  {packStatus && (
-                    <div className="truncate text-[10px] text-slate-400">{packStatus.source}</div>
-                  )}
-                  <button
-                    type="button"
-                    data-testid="btn-install-icon-pack"
-                    disabled={installingPack}
-                    onClick={() => void handleInstallFullIconPack()}
-                    className="w-full rounded border border-teal-500/40 bg-teal-500/20 py-1 text-[11px] font-semibold text-teal-200 hover:bg-teal-500/30 disabled:opacity-40"
-                  >
-                    {installingPack
-                      ? 'Installing Oklab Pack...'
-                      : packStatus?.full_pack_installed
-                        ? 'Re-Sync Full Pack (3,000+)'
-                        : 'Install Full Icon Pack (3,000+)'}
-                  </button>
-                  {packProgressMsg && (
-                    <div
-                      data-testid="icon-pack-progress"
-                      className="text-[10px] text-sky-300"
-                    >
-                      {packProgressMsg}
-                    </div>
-                  )}
-                </div>
-
-                <input
-                  type="search"
-                  value={iconQuery}
-                  onChange={(e) => setIconQuery(e.target.value)}
-                  placeholder="FTS5 search icons (DNA, receptor...)"
-                  className="w-full rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-100 placeholder-slate-400"
-                />
-
-                <label className="block cursor-pointer rounded border border-dashed border-slate-600 bg-slate-800/60 px-2.5 py-2 text-center text-slate-300 hover:border-sky-400">
-                  Import Local SVG (Oklab + Quarantine)
-                  <input
-                    type="file"
-                    accept=".svg,image/svg+xml"
-                    onChange={handleLocalSvgUpload}
-                    className="hidden"
-                  />
-                </label>
-
-                {(recentIcons.length > 0 || favoriteIconIds.length > 0) && (
-                  <div className="space-y-1 rounded border border-slate-800 bg-slate-950/60 p-2">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Recent & Favorites ({favoriteIconIds.length} ★)
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {recentIcons.slice(0, 6).map((rec) => (
-                        <button
-                          key={`recent_${rec.id}`}
-                          type="button"
-                          title={rec.name}
-                          onClick={() => placeRegistryIcon(rec)}
-                          className="flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-white p-1 hover:border-sky-400"
-                        >
-                          <img
-                            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(rec.svg_inline)}`}
-                            alt={rec.name}
-                            className="h-full w-full object-contain"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  {icons
-                    .slice()
-                    .sort(
-                      (a, b) =>
-                        Number(favoriteIconIds.includes(b.id)) -
-                        Number(favoriteIconIds.includes(a.id))
-                    )
-                    .map((icon) => {
-                      const isFav = favoriteIconIds.includes(icon.id);
-                      return (
-                        <div
-                          key={icon.id}
-                          className="flex w-full items-center gap-1.5 rounded border border-slate-800 bg-slate-800/70 px-2 py-1.5 hover:border-sky-500/50 hover:bg-slate-800"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => placeRegistryIcon(icon)}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                          >
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white p-1">
-                              <img
-                                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(icon.svg_inline)}`}
-                                alt={icon.name}
-                                loading="lazy"
-                                className="h-full w-full object-contain"
-                              />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate font-medium text-slate-100">{icon.name}</div>
-                              <div className="truncate text-[10px] text-slate-400">
-                                {icon.author} · {icon.category}
-                              </div>
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            title={isFav ? 'Unfavorite' : 'Pin favorite'}
-                            onClick={() => toggleFavoriteIcon(icon.id)}
-                            className={`shrink-0 px-1 text-xs ${
-                              isFav ? 'text-amber-300' : 'text-slate-500 hover:text-amber-200'
-                            }`}
-                          >
-                            {isFav ? '★' : '☆'}
-                          </button>
-                          <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
-                            {icon.spdx}
-                          </span>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-
-            {leftTab === 'templates' && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-slate-400">
-                      Wet-Lab Templates ({templates.length})
-                    </span>
-                  </div>
-                  <input
-                    type="search"
-                    data-testid="template-search"
-                    value={templateQuery}
-                    onChange={(e) => setTemplateQuery(e.target.value)}
-                    placeholder="Filter templates (CRISPR, ELISA, synapse...)"
-                    className="w-full rounded border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-100 placeholder-slate-400"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    {['All', ...Array.from(new Set(templates.map((t) => t.category)))].map(
-                      (cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setTemplateCategory(cat)}
-                          className={`rounded px-2 py-0.5 text-[10px] font-medium ${
-                            templateCategory === cat
-                              ? 'bg-sky-500/30 text-sky-200'
-                              : 'bg-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      )
+                      {installingPack
+                        ? 'Installing Oklab Pack...'
+                        : packStatus?.full_pack_installed
+                          ? 'Re-Sync Full Pack (3,000+)'
+                          : 'Install Full Icon Pack (3,000+)'}
+                    </button>
+                    {packProgressMsg && (
+                      <div data-testid="icon-pack-progress" className="text-[10px] font-medium text-[#1A73E8]">
+                        {packProgressMsg}
+                      </div>
                     )}
                   </div>
-                  <div className="space-y-1.5">
-                    {templates
-                      .filter((tpl) => {
-                        const catOk =
-                          templateCategory === 'All' || tpl.category === templateCategory;
-                        const q = templateQuery.trim().toLowerCase();
-                        const qOk =
-                          q.length === 0 ||
-                          `${tpl.name} ${tpl.category} ${tpl.description}`
-                            .toLowerCase()
-                            .includes(q);
-                        return catOk && qOk;
-                      })
-                      .map((tpl) => (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          data-testid={`tpl-${tpl.id}`}
-                          onClick={() => {
-                            editorRef.current?.load_template(tpl.id);
-                            setSelectedIds([]);
-                            setStatusMessage(`Loaded template: ${tpl.name}`);
-                            refreshView(tool, []);
-                          }}
-                          className="w-full rounded border border-slate-800 bg-slate-800/70 p-2 text-left hover:border-sky-500/50 hover:bg-slate-800"
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold text-slate-100">{tpl.name}</span>
-                            <span className="shrink-0 text-[10px] text-sky-300">
-                              {tpl.category}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-[10px] text-slate-400">{tpl.description}</p>
-                        </button>
-                      ))}
-                  </div>
                 </div>
+              )}
 
-                <div className="space-y-1.5 border-t border-slate-800 pt-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-slate-400">
-                      Brand Kits (.biofig-theme.json)
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="btn-toggle-brand-editor"
-                      onClick={() => setBrandEditorOpen((v) => !v)}
-                      className="rounded border border-teal-500/40 bg-teal-500/15 px-1.5 py-0.5 text-[10px] text-teal-200 hover:bg-teal-500/25"
-                    >
-                      {brandEditorOpen ? 'Hide Editor' : '+ Custom Kit'}
-                    </button>
-                  </div>
-                  {brandEditorOpen && (
-                    <div className="space-y-2 rounded border border-slate-700 bg-slate-950/70 p-2">
-                      <input
-                        type="text"
-                        value={customBrandKit.name}
-                        onChange={(e) =>
-                          setCustomBrandKit({ ...customBrandKit, name: e.target.value })
-                        }
-                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
-                      />
-                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                        {(
-                          [
-                            ['Primary', 'primary_color'],
-                            ['Secondary', 'secondary_color'],
-                            ['Accent', 'accent_color'],
-                            ['Stroke', 'stroke_color'],
-                          ] as const
-                        ).map(([lbl, key]) => (
-                          <label
-                            key={key}
-                            className="flex items-center justify-between rounded bg-slate-800 px-1.5 py-1"
-                          >
-                            <span>{lbl}</span>
-                            <input
-                              type="color"
-                              value={customBrandKit[key]}
-                              onChange={(e) =>
-                                setCustomBrandKit({ ...customBrandKit, [key]: e.target.value })
-                              }
-                            />
-                          </label>
-                        ))}
-                      </div>
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            editorRef.current?.apply_brand_kit(customBrandKit);
-                            setStatusMessage(`Applied Brand Kit: ${customBrandKit.name}`);
-                            refreshView();
-                          }}
-                          className="flex-1 rounded bg-teal-500/25 py-1 font-semibold text-teal-200 hover:bg-teal-500/35"
-                        >
-                          Apply
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadFile(
-                              `${customBrandKit.name.toLowerCase().replace(/\s+/g, '_')}.biofig-theme.json`,
-                              JSON.stringify(customBrandKit, null, 2),
-                              'application/json'
-                            )
-                          }
-                          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700"
-                        >
-                          Export
-                        </button>
-                        <label className="cursor-pointer rounded border border-slate-700 bg-slate-800 px-2 py-1 hover:bg-slate-700">
-                          Import
-                          <input
-                            type="file"
-                            accept=".json"
-                            onChange={handleImportBrandKit}
-                            className="hidden"
-                          />
-                        </label>
-                      </div>
+              {leftTab === 'brushes' && (
+                <div className="space-y-3">
+                  <div>
+                    <div className="text-[11px] font-semibold text-[#111827]">
+                      Biological Brushes
                     </div>
-                  )}
-                  {brandKits.map((kit) => (
+                    <p className="text-[10px] text-[#64748B]">
+                      Click a brush and draw freehand on the canvas to fit smooth Bezier structures.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    {(
+                      [
+                        ['draw_membrane', 'brush-card-membrane', 'membrane', 'Phospholipid Bilayer', 'Dual-leaflet membrane with Bezier handles'],
+                        ['draw_dna', 'tool-draw_dna', 'dna', 'DNA Double Helix', 'Antiparallel strands with base-pair rungs'],
+                        ['draw_rna', 'tool-draw_rna', 'rna', 'RNA / Polypeptide', 'Color-coded monomer bead chain'],
+                        ['draw_vessel', 'tool-draw_vessel', 'vessel', 'Blood Vessel', 'Endothelial lumen with erythrocytes'],
+                        ['draw_cells', 'tool-draw_cells', 'cells', 'Epithelial Cell Layer', 'Polarized monolayer with nuclei'],
+                      ] as const
+                    ).map(([brushTool, testId, preview, title, subtitle]) => (
+                      <button
+                        key={brushTool}
+                        type="button"
+                        data-testid={testId}
+                        onClick={() => setTool(brushTool)}
+                        className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition ${
+                          tool === brushTool
+                            ? 'border-[#1A73E8] bg-[#E8F1FD]/60 shadow-xs'
+                            : 'border-[#E2E7EF] bg-white hover:border-[#CBD5E1] hover:bg-[#FAFBFD]'
+                        }`}
+                      >
+                        <div className="rounded-lg border border-[#E2E7EF] bg-white p-1">
+                          <BrushPreviewSvg kind={preview} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-[#111827]">{title}</div>
+                          <div className="truncate text-[10px] text-[#64748B]">{subtitle}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {doc && (
                     <button
-                      key={kit.name}
                       type="button"
                       onClick={() => {
-                        editorRef.current?.apply_brand_kit(kit);
-                        setStatusMessage(`Applied Brand Kit: ${kit.name}`);
-                        refreshView();
+                        const mem = doc.nodes.find((n) => n.node_type === 'membrane');
+                        if (mem) {
+                          execute(
+                            { command: 'explode_membrane', membrane_id: mem.id },
+                            `Exploded ${mem.id} into static vector lipids`
+                          );
+                        }
                       }}
-                      className="flex w-full items-center justify-between rounded border border-slate-800 bg-slate-800/70 px-2.5 py-2 hover:border-teal-500/50"
+                      className="w-full rounded-lg border border-amber-300 bg-amber-50 py-1.5 font-medium text-amber-800 transition hover:bg-amber-100"
                     >
-                      <span className="font-medium text-slate-100">{kit.name}</span>
-                      <span className="flex gap-1">
-                        {[kit.primary_color, kit.secondary_color, kit.accent_color].map((hex) => (
-                          <span
-                            key={hex}
-                            className="h-3.5 w-3.5 rounded-full border border-slate-600"
-                            style={{ backgroundColor: hex }}
-                          />
-                        ))}
-                      </span>
+                      Explode Active Bilayer
                     </button>
-                  ))}
-                </div>
-              </div>
-            )}
+                  )}
 
-            {leftTab === 'symbols' && (
-              <div className="grid grid-cols-4 gap-1.5">
-                {symbols.map(([name, glyph]) => (
-                  <button
-                    key={name}
-                    type="button"
-                    title={name}
-                    onClick={() => {
-                      navigator.clipboard?.writeText(glyph);
-                      setStatusMessage(`Copied symbol ${glyph} (${name})`);
-                    }}
-                    className="rounded border border-slate-700 bg-slate-800 py-2 text-base font-semibold text-slate-100 hover:border-sky-400 hover:bg-slate-700"
-                  >
-                    {glyph}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </aside>
+                  <div className="rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5 text-[10px] leading-relaxed text-[#64748B]">
+                    Drag empty canvas to marquee select · Drag nodes for magnetic snap guides (Alt bypasses) · Ctrl+G / Ctrl+Shift+G group · Double-click text/table/3D/plot to edit · Arrows nudge
+                  </div>
+                </div>
+              )}
+
+              {leftTab === 'templates' && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[#111827]">
+                        Wet-Lab Templates ({templates.length})
+                      </span>
+                    </div>
+                    <input
+                      type="search"
+                      data-testid="template-search"
+                      value={templateQuery}
+                      onChange={(e) => setTemplateQuery(e.target.value)}
+                      placeholder="Filter templates (CRISPR, ELISA, synapse...)"
+                      className="w-full rounded-lg border border-[#D8E0EA] bg-[#FAFBFD] px-3 py-1.5 text-[#111827] placeholder-[#94A3B8] outline-none focus:border-[#1A73E8] focus:bg-white"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {['All', ...Array.from(new Set(templates.map((t) => t.category)))].map(
+                        (cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setTemplateCategory(cat)}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                              templateCategory === cat
+                                ? 'bg-[#1A73E8] text-white'
+                                : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        )
+                      )}
+                    </div>
+                    <div className="space-y-1.5">
+                      {templates
+                        .filter((tpl) => {
+                          const catOk =
+                            templateCategory === 'All' || tpl.category === templateCategory;
+                          const q = templateQuery.trim().toLowerCase();
+                          const qOk =
+                            q.length === 0 ||
+                            `${tpl.name} ${tpl.category} ${tpl.description}`
+                              .toLowerCase()
+                              .includes(q);
+                          return catOk && qOk;
+                        })
+                        .map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            data-testid={`tpl-${tpl.id}`}
+                            onClick={() => {
+                              editorRef.current?.load_template(tpl.id);
+                              setSelectedIds([]);
+                              setStatusMessage(`Loaded template: ${tpl.name}`);
+                              refreshView(tool, []);
+                            }}
+                            className="w-full rounded-xl border border-[#E2E7EF] bg-white p-2.5 text-left transition hover:border-[#1A73E8] hover:shadow-xs"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-semibold text-[#111827]">{tpl.name}</span>
+                              <span className="shrink-0 rounded-full bg-[#E8F1FD] px-1.5 py-0.5 text-[9px] font-medium text-[#1A73E8]">
+                                {tpl.category}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[10px] leading-snug text-[#64748B]">
+                              {tpl.description}
+                            </p>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 border-t border-[#E2E7EF] pt-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[#111827]">
+                        Brand Kits
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="btn-toggle-brand-editor"
+                        onClick={() => setBrandEditorOpen((v) => !v)}
+                        className="rounded-lg border border-[#1A73E8]/30 bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-medium text-[#1A73E8] hover:bg-[#D8E8FC]"
+                      >
+                        {brandEditorOpen ? 'Hide Editor' : '+ Custom Kit'}
+                      </button>
+                    </div>
+                    {brandEditorOpen && (
+                      <div className="space-y-2 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5">
+                        <input
+                          type="text"
+                          value={customBrandKit.name}
+                          onChange={(e) =>
+                            setCustomBrandKit({ ...customBrandKit, name: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 text-[#111827]"
+                        />
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          {(
+                            [
+                              ['Primary', 'primary_color'],
+                              ['Secondary', 'secondary_color'],
+                              ['Accent', 'accent_color'],
+                              ['Stroke', 'stroke_color'],
+                            ] as const
+                          ).map(([lbl, key]) => (
+                            <label
+                              key={key}
+                              className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]"
+                            >
+                              <span>{lbl}</span>
+                              <input
+                                type="color"
+                                value={customBrandKit[key]}
+                                onChange={(e) =>
+                                  setCustomBrandKit({ ...customBrandKit, [key]: e.target.value })
+                                }
+                              />
+                            </label>
+                          ))}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              editorRef.current?.apply_brand_kit(customBrandKit);
+                              setStatusMessage(`Applied Brand Kit: ${customBrandKit.name}`);
+                              refreshView();
+                            }}
+                            className="flex-1 rounded-lg bg-[#1A73E8] py-1 font-semibold text-white hover:bg-[#155EC0]"
+                          >
+                            Apply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadFile(
+                                `${customBrandKit.name.toLowerCase().replace(/\s+/g, '_')}.biofig-theme.json`,
+                                JSON.stringify(customBrandKit, null, 2),
+                                'application/json'
+                              )
+                            }
+                            className="rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155] hover:bg-[#F7F8FA]"
+                          >
+                            Export
+                          </button>
+                          <label className="cursor-pointer rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155] hover:bg-[#F7F8FA]">
+                            Import
+                            <input
+                              type="file"
+                              accept=".json"
+                              onChange={handleImportBrandKit}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                    {brandKits.map((kit) => (
+                      <button
+                        key={kit.name}
+                        type="button"
+                        onClick={() => {
+                          editorRef.current?.apply_brand_kit(kit);
+                          setStatusMessage(`Applied Brand Kit: ${kit.name}`);
+                          refreshView();
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl border border-[#E2E7EF] bg-white px-2.5 py-2 transition hover:border-[#1A73E8]"
+                      >
+                        <span className="font-medium text-[#111827]">{kit.name}</span>
+                        <span className="flex gap-1">
+                          {[kit.primary_color, kit.secondary_color, kit.accent_color].map((hex) => (
+                            <span
+                              key={hex}
+                              className="h-3.5 w-3.5 rounded-full border border-black/15"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {leftTab === 'symbols' && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-semibold text-[#111827]">
+                    Scientific Symbols
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {symbols.map(([name, glyph]) => (
+                      <button
+                        key={name}
+                        type="button"
+                        title={name}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(glyph);
+                          setStatusMessage(`Copied symbol ${glyph} (${name})`);
+                        }}
+                        className="rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] py-2 text-base font-semibold text-[#111827] transition hover:border-[#1A73E8] hover:bg-white"
+                      >
+                        {glyph}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
 
         <main
-          className="relative flex flex-1 flex-col overflow-hidden bg-slate-950"
+          className="relative flex flex-1 flex-col overflow-hidden bg-[#ECEFF4]"
           onDragOver={(e) => {
             e.preventDefault();
             if (!isDragOverCanvas) {
@@ -2971,9 +3133,9 @@ export function App() {
             {recoveryJson && (
               <div
                 data-testid="autosave-recovery-banner"
-                className="absolute left-3 right-3 top-2 z-40 flex items-center justify-between rounded-lg border border-amber-500/40 bg-slate-900/95 px-3 py-1.5 text-xs text-amber-200 shadow-lg"
+                className="absolute left-7 right-3 top-7 z-40 flex items-center justify-between rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2 text-xs text-amber-900 shadow-lg backdrop-blur-xs"
               >
-                <span>Unsaved local draft detected from your previous session.</span>
+                <span className="font-medium">Unsaved local draft detected from your previous session.</span>
                 <div className="flex gap-1.5">
                   <button
                     type="button"
@@ -2987,7 +3149,7 @@ export function App() {
                       }
                       setRecoveryJson(null);
                     }}
-                    className="rounded bg-amber-500 px-2 py-0.5 font-semibold text-slate-950 hover:bg-amber-400"
+                    className="rounded-lg bg-[#1A73E8] px-2.5 py-1 font-semibold text-white hover:bg-[#155EC0]"
                   >
                     Restore Draft
                   </button>
@@ -2997,21 +3159,23 @@ export function App() {
                       window.localStorage.removeItem('sciplate_autosave_v2');
                       setRecoveryJson(null);
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-300"
+                    className="rounded-lg border border-[#E2E7EF] bg-white px-2.5 py-1 text-[#475569] hover:bg-[#F7F8FA]"
                   >
                     Dismiss
                   </button>
                 </div>
               </div>
             )}
+
             {isDragOverCanvas && (
               <div
                 data-testid="canvas-drop-overlay"
-                className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-sky-950/70 text-sm font-semibold text-sky-100 backdrop-blur-xs"
+                className="pointer-events-none absolute inset-5 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-[#1A73E8] bg-[#E8F1FD]/85 text-sm font-semibold text-[#1A73E8] backdrop-blur-xs"
               >
                 Drop .biofig, .svg, .png/.jpg micrograph, .pdb/.cif/.sdf, or .csv/.xlsx/.pzfx/.prism onto canvas
               </div>
             )}
+
             <canvas
               ref={canvasRef}
               data-testid="studio-canvas"
@@ -3023,13 +3187,67 @@ export function App() {
               onWheel={handleWheel}
               className="h-full w-full touch-none"
             />
+
+            <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 rounded-full border border-[#E2E7EF] bg-white/95 px-2.5 py-1 text-[11px] text-[#334155] shadow-md backdrop-blur-xs">
+              <button
+                type="button"
+                title="Zoom Out"
+                onClick={() => {
+                  const next = Math.max(0.6, +(zoom - 0.15).toFixed(2));
+                  setZoom(next);
+                  refreshView(tool, selectedIds, next);
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-full font-semibold hover:bg-[#F1F5F9]"
+              >
+                −
+              </button>
+              <span className="w-10 text-center font-mono font-medium text-[#111827]">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                title="Zoom In"
+                onClick={() => {
+                  const next = Math.min(4.0, +(zoom + 0.15).toFixed(2));
+                  setZoom(next);
+                  refreshView(tool, selectedIds, next);
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-full font-semibold hover:bg-[#F1F5F9]"
+              >
+                +
+              </button>
+              <div className="h-3.5 w-px bg-[#E2E7EF]" />
+              <button
+                type="button"
+                onClick={resetViewport}
+                title="Reset Zoom & Pan (0)"
+                className="rounded-full px-2 py-0.5 text-[10px] font-medium text-[#475569] hover:bg-[#F1F5F9]"
+              >
+                {panMm.x !== 0 || panMm.y !== 0 ? 'Reset Pan' : '1:1'}
+              </button>
+              <div className="h-3.5 w-px bg-[#E2E7EF]" />
+              <label className="flex cursor-pointer items-center gap-1 text-[10px] text-[#475569]">
+                <input
+                  type="checkbox"
+                  checked={showHandles}
+                  onChange={(e) => setShowHandles(e.target.checked)}
+                  className="accent-[#1A73E8]"
+                />
+                <span>Handles</span>
+              </label>
+              <div className="h-3.5 w-px bg-[#E2E7EF]" />
+              <span className="font-mono text-[10px] text-[#64748B]">
+                WASM {wasmMs.toFixed(2)} ms
+              </span>
+            </div>
+
             {inlineTextEdit && (
               <div
                 style={{
                   left: `${inlineTextEdit.leftPx}px`,
-                  top: `${Math.max(4, inlineTextEdit.topPx - 36)}px`,
+                  top: `${Math.max(24, inlineTextEdit.topPx - 42)}px`,
                 }}
-                className="absolute z-30 flex flex-col gap-1 rounded-md border border-sky-400 bg-slate-900/95 p-1.5 shadow-xl"
+                className="absolute z-30 flex flex-col gap-1.5 rounded-xl border border-[#1A73E8] bg-white p-2 shadow-xl"
               >
                 <div className="flex items-center gap-1 text-[11px]">
                   <button
@@ -3039,7 +3257,7 @@ export function App() {
                       e.preventDefault();
                       applyInlineSpanFormat('bold');
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-bold text-slate-100 hover:bg-slate-700"
+                    className="rounded-md border border-[#E2E7EF] bg-[#FAFBFD] px-2 py-0.5 font-bold text-[#111827] hover:bg-[#E8F1FD]"
                   >
                     B
                   </button>
@@ -3050,7 +3268,7 @@ export function App() {
                       e.preventDefault();
                       applyInlineSpanFormat('italic');
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 italic text-slate-100 hover:bg-slate-700"
+                    className="rounded-md border border-[#E2E7EF] bg-[#FAFBFD] px-2 py-0.5 italic text-[#111827] hover:bg-[#E8F1FD]"
                   >
                     I
                   </button>
@@ -3061,7 +3279,7 @@ export function App() {
                       e.preventDefault();
                       applyInlineSpanFormat('subscript');
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-100 hover:bg-slate-700"
+                    className="rounded-md border border-[#E2E7EF] bg-[#FAFBFD] px-2 py-0.5 text-[#111827] hover:bg-[#E8F1FD]"
                   >
                     x<sub>2</sub>
                   </button>
@@ -3072,7 +3290,7 @@ export function App() {
                       e.preventDefault();
                       applyInlineSpanFormat('superscript');
                     }}
-                    className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-slate-100 hover:bg-slate-700"
+                    className="rounded-md border border-[#E2E7EF] bg-[#FAFBFD] px-2 py-0.5 text-[#111827] hover:bg-[#E8F1FD]"
                   >
                     x<sup>2</sup>
                   </button>
@@ -3083,7 +3301,7 @@ export function App() {
                       e.preventDefault();
                       commitInlineTextEdit();
                     }}
-                    className="ml-auto rounded bg-teal-500 px-2 py-0.5 font-semibold text-slate-950 hover:bg-teal-400"
+                    className="ml-auto rounded-md bg-[#1A73E8] px-2.5 py-0.5 font-semibold text-white hover:bg-[#155EC0]"
                   >
                     Apply
                   </button>
@@ -3110,9 +3328,9 @@ export function App() {
                     }
                   }}
                   style={{ fontSize: `${inlineTextEdit.fontSizePx}px` }}
-                  className="min-w-[210px] rounded border border-sky-400 bg-white px-1.5 py-0.5 font-sans text-slate-900 outline-none"
+                  className="min-w-[220px] rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 font-sans text-[#111827] outline-none focus:border-[#1A73E8]"
                 />
-                <div className="rounded bg-white/95 px-1.5 py-0.5 text-[11px] text-slate-800">
+                <div className="rounded-md bg-[#FAFBFD] px-2 py-0.5 text-[11px] text-[#334155]">
                   {inlineTextEdit.spans.map((span, idx) => {
                     const content =
                       span.script === 'superscript' ? (
@@ -3137,6 +3355,7 @@ export function App() {
                 </div>
               </div>
             )}
+
             {inlineTableEdit && (
               <input
                 type="text"
@@ -3166,18 +3385,19 @@ export function App() {
                   height: `${inlineTableEdit.heightPx}px`,
                   fontSize: `${inlineTableEdit.fontSizePx}px`,
                 }}
-                className="absolute z-30 rounded border-2 border-teal-400 bg-white px-1.5 font-sans text-slate-900 shadow-lg outline-none"
+                className="absolute z-30 rounded border-2 border-[#1A73E8] bg-white px-1.5 font-sans text-[#111827] shadow-lg outline-none"
               />
             )}
+
             {!ready && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 text-sm">
+              <div className="absolute inset-0 flex items-center justify-center bg-white/85 text-sm font-medium text-[#475569]">
                 Initializing SciPlate WASM kernel...
               </div>
             )}
           </div>
 
           {doc && doc.document_mode === 'slides' && (
-            <div className="flex flex-col gap-2 border-t border-slate-800 bg-slate-900/95 px-3 py-2 text-xs">
+            <div className="flex flex-col gap-2 border-t border-[#E2E7EF] bg-white px-3.5 py-2.5 text-xs">
               <div className="flex items-center gap-2 overflow-x-auto">
                 {doc.artboards.map((board, idx) => (
                   <button
@@ -3188,10 +3408,10 @@ export function App() {
                       setSelectedIds([]);
                       refreshView(tool, [], zoom, board.id);
                     }}
-                    className={`shrink-0 rounded border px-3 py-1.5 font-medium ${
+                    className={`shrink-0 rounded-lg border px-3 py-1.5 font-medium transition ${
                       board.id === activeArtboardId
-                        ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        ? 'border-[#1A73E8] bg-[#E8F1FD] text-[#1A73E8]'
+                        : 'border-[#E2E7EF] bg-[#FAFBFD] text-[#475569] hover:bg-[#F1F5F9]'
                     }`}
                   >
                     {idx + 1}. {board.name}
@@ -3210,7 +3430,7 @@ export function App() {
                       'Added new slide'
                     )
                   }
-                  className="shrink-0 rounded border border-teal-500/40 bg-teal-500/15 px-2.5 py-1.5 font-semibold text-teal-200 hover:bg-teal-500/25"
+                  className="shrink-0 rounded-lg border border-[#1A73E8]/35 bg-[#E8F1FD] px-2.5 py-1.5 font-semibold text-[#1A73E8] hover:bg-[#D8E8FC]"
                 >
                   + Add Slide
                 </button>
@@ -3223,7 +3443,7 @@ export function App() {
                         `Removed ${activeBoard.name}`
                       )
                     }
-                    className="shrink-0 rounded border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-rose-200 hover:bg-rose-500/25"
+                    className="shrink-0 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-medium text-[#D93025] hover:bg-rose-100"
                   >
                     Delete Slide
                   </button>
@@ -3232,7 +3452,7 @@ export function App() {
 
               {activeBoard && (
                 <div className="flex items-center gap-2">
-                  <span className="shrink-0 font-semibold text-slate-400">Speaker Notes:</span>
+                  <span className="shrink-0 font-semibold text-[#64748B]">Speaker Notes:</span>
                   <input
                     type="text"
                     value={activeBoard.speaker_notes ?? ''}
@@ -3244,7 +3464,7 @@ export function App() {
                       })
                     }
                     placeholder="Add presenter speaker notes exported into PPTX notesSlides..."
-                    className="flex-1 rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-200"
+                    className="flex-1 rounded-lg border border-[#D8E0EA] bg-[#FAFBFD] px-2.5 py-1 text-[#111827] outline-none focus:border-[#1A73E8] focus:bg-white"
                   />
                 </div>
               )}
@@ -3252,15 +3472,15 @@ export function App() {
           )}
         </main>
 
-        <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-900 text-xs">
-          <div className="grid grid-cols-2 border-b border-slate-800">
+        <aside className="flex w-72 shrink-0 flex-col border-l border-[#E2E7EF] bg-white text-xs">
+          <div className="grid grid-cols-2 border-b border-[#E2E7EF] bg-[#FAFBFD]">
             <button
               type="button"
               onClick={() => setRightTab('inspector')}
-              className={`py-2 font-semibold uppercase tracking-wide ${
+              className={`py-2.5 text-[11px] font-semibold transition ${
                 rightTab === 'inspector'
-                  ? 'border-b-2 border-sky-400 text-sky-300'
-                  : 'text-slate-400'
+                  ? 'border-b-2 border-[#1A73E8] bg-white text-[#1A73E8]'
+                  : 'text-[#64748B] hover:text-[#111827]'
               }`}
             >
               Inspector &amp; Layers
@@ -3268,10 +3488,10 @@ export function App() {
             <button
               type="button"
               onClick={() => setRightTab('preflight')}
-              className={`py-2 font-semibold uppercase tracking-wide ${
+              className={`py-2.5 text-[11px] font-semibold transition ${
                 rightTab === 'preflight'
-                  ? 'border-b-2 border-sky-400 text-sky-300'
-                  : 'text-slate-400'
+                  ? 'border-b-2 border-[#1A73E8] bg-white text-[#1A73E8]'
+                  : 'text-[#64748B] hover:text-[#111827]'
               }`}
             >
               Preflight &amp; Credits
@@ -3282,9 +3502,9 @@ export function App() {
             {rightTab === 'inspector' && doc && (
               <div className="space-y-4">
                 {selectedNode ? (
-                  <div className="space-y-3 rounded border border-slate-800 bg-slate-950/60 p-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-sky-300">
+                  <div className="space-y-3 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-semibold text-[#111827]">
                         {selectedIds.length > 1
                           ? `${selectedIds.length} nodes selected`
                           : selectedNode.id}
@@ -3298,14 +3518,14 @@ export function App() {
                           );
                           setSelectedIds([]);
                         }}
-                        className="rounded bg-rose-500/20 px-2 py-0.5 text-rose-300 hover:bg-rose-500/30"
+                        className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-[#D93025] hover:bg-rose-100"
                       >
                         Delete
                       </button>
                     </div>
 
                     {selectedIds.length >= 2 && (
-                      <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5">
                         <div className="flex gap-1.5">
                           <button
                             type="button"
@@ -3316,7 +3536,7 @@ export function App() {
                                 `Grouped ${selectedIds.length} node(s)`
                               )
                             }
-                            className="flex-1 rounded border border-teal-500/40 bg-teal-500/20 py-1 text-[10px] font-semibold text-teal-200 hover:bg-teal-500/30"
+                            className="flex-1 rounded-lg border border-[#1A73E8]/35 bg-[#E8F1FD] py-1 text-[10px] font-semibold text-[#1A73E8] hover:bg-[#D8E8FC]"
                           >
                             Group (Ctrl+G)
                           </button>
@@ -3333,14 +3553,14 @@ export function App() {
                                   );
                                 }
                               }}
-                              className="flex-1 rounded border border-amber-500/40 bg-amber-500/20 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/30"
+                              className="flex-1 rounded-lg border border-amber-300 bg-amber-50 py-1 text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
                             >
                               Ungroup (Shift+Ctrl+G)
                             </button>
                           )}
                         </div>
-                        <div className="text-[10px] font-semibold uppercase text-slate-400">
-                          Align & Distribute
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                          Align &amp; Distribute
                         </div>
                         <div className="grid grid-cols-3 gap-1">
                           {(
@@ -3362,7 +3582,7 @@ export function App() {
                                   `Aligned selection (${label})`
                                 )
                               }
-                              className="rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                              className="rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:border-[#1A73E8] hover:text-[#1A73E8]"
                             >
                               {label}
                             </button>
@@ -3372,7 +3592,7 @@ export function App() {
                     )}
 
                     {selectedIds.length === 1 && (
-                      <div className="flex gap-1.5 border-t border-slate-800 pt-2">
+                      <div className="flex gap-1.5 border-t border-[#E2E7EF] pt-2.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -3386,7 +3606,7 @@ export function App() {
                               `Brought ${selectedNode.id} to front`
                             )
                           }
-                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                          className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                         >
                           Bring Front
                         </button>
@@ -3403,7 +3623,7 @@ export function App() {
                               `Sent ${selectedNode.id} to back`
                             )
                           }
-                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                          className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                         >
                           Send Back
                         </button>
@@ -3421,7 +3641,7 @@ export function App() {
                               `Duplicated ${selectedNode.id}`
                             )
                           }
-                          className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                          className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                         >
                           Duplicate
                         </button>
@@ -3429,13 +3649,15 @@ export function App() {
                     )}
 
                     {selectedNode.node_type === 'icon' && (
-                      <div className="space-y-2 border-t border-slate-800 pt-2">
-                        <div className="font-semibold text-slate-300">Sub-Icon Color-Role Isolation</div>
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5">
+                        <div className="text-[11px] font-semibold text-[#334155]">
+                          Sub-Icon Color-Role Isolation
+                        </div>
                         <div className="grid grid-cols-3 gap-1.5">
                           {COLOR_ROLES.map((role) => (
                             <label
                               key={role}
-                              className="flex items-center justify-between rounded border border-slate-700 bg-slate-800 px-1.5 py-1"
+                              className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-1.5 py-1 text-[#475569]"
                             >
                               <span className="text-[10px]">{role}</span>
                               <input
@@ -3451,7 +3673,7 @@ export function App() {
                           <button
                             type="button"
                             onClick={() => selectAllSameIcon(selectedNode)}
-                            className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 hover:bg-slate-700"
+                            className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                           >
                             Select All Same
                           </button>
@@ -3466,15 +3688,15 @@ export function App() {
                                   replaceSelectedIcons(alt);
                                 }
                               }}
-                              className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 hover:bg-slate-700"
+                              className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                             >
                               Replace In-Place
                             </button>
                           )}
                         </div>
                         {doc.assets[selectedNode.asset_ref]?.origin === 'local_unverified' && (
-                          <div className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2">
-                            <div className="font-semibold text-amber-300">Unverified License Quarantine</div>
+                          <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2">
+                            <div className="font-semibold text-amber-900">Unverified License Quarantine</div>
                             <div className="flex gap-1">
                               <button
                                 type="button"
@@ -3490,7 +3712,7 @@ export function App() {
                                     'Tagged asset as Own Lab Work'
                                   )
                                 }
-                                className="flex-1 rounded bg-emerald-600/30 py-1 text-emerald-200"
+                                className="flex-1 rounded-md bg-emerald-600 py-1 text-[10px] font-semibold text-white hover:bg-emerald-700"
                               >
                                 Own Lab Work
                               </button>
@@ -3508,7 +3730,7 @@ export function App() {
                                     'Tagged asset as CC-BY-4.0'
                                   )
                                 }
-                                className="flex-1 rounded bg-sky-600/30 py-1 text-sky-200"
+                                className="flex-1 rounded-md bg-[#1A73E8] py-1 text-[10px] font-semibold text-white hover:bg-[#155EC0]"
                               >
                                 CC-BY-4.0
                               </button>
@@ -3519,11 +3741,11 @@ export function App() {
                     )}
 
                     {selectedNode.node_type === 'plot' && (
-                      <div className="space-y-2 border-t border-slate-800 pt-2">
-                        <div className="text-[11px] font-semibold text-emerald-300">
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5">
+                        <div className="text-[11px] font-semibold text-[#0F9D58]">
                           {selectedNode.summary_line}
                         </div>
-                        <div className="text-[10px] text-slate-400">
+                        <div className="text-[10px] text-[#64748B]">
                           Dataset: {selectedNode.dataset_ref} · Kind: {selectedNode.kind}
                         </div>
                         <button
@@ -3532,22 +3754,22 @@ export function App() {
                             setEditingPlotNode(selectedNode);
                             setGraphModalOpen(true);
                           }}
-                          className="w-full rounded border border-emerald-500/40 bg-emerald-500/20 py-1.5 font-medium text-emerald-200 hover:bg-emerald-500/30"
+                          className="w-full rounded-lg bg-[#1A73E8] py-1.5 font-semibold text-white hover:bg-[#155EC0]"
                         >
-                          Edit Live Data & Biostatistics
+                          Edit Live Data &amp; Biostatistics
                         </button>
                       </div>
                     )}
 
                     {selectedNode.node_type === 'image' && (
-                      <div className="space-y-2 border-t border-slate-800 pt-2 text-[11px]">
-                        <div className="font-semibold text-violet-300">
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5 text-[11px]">
+                        <div className="font-semibold text-[#111827]">
                           Micrograph / Gel Controls
                         </div>
-                        <label className="block space-y-0.5">
+                        <label className="block space-y-0.5 text-[#475569]">
                           <div className="flex justify-between">
                             <span>Brightness</span>
-                            <span className="font-mono">{Math.round(selectedNode.brightness * 100)}%</span>
+                            <span className="font-mono text-[#111827]">{Math.round(selectedNode.brightness * 100)}%</span>
                           </div>
                           <input
                             type="range"
@@ -3561,13 +3783,13 @@ export function App() {
                                 node: { ...selectedNode, brightness: Number(e.target.value) },
                               })
                             }
-                            className="w-full accent-violet-400"
+                            className="w-full"
                           />
                         </label>
-                        <label className="block space-y-0.5">
+                        <label className="block space-y-0.5 text-[#475569]">
                           <div className="flex justify-between">
                             <span>Contrast</span>
-                            <span className="font-mono">{Math.round(selectedNode.contrast * 100)}%</span>
+                            <span className="font-mono text-[#111827]">{Math.round(selectedNode.contrast * 100)}%</span>
                           </div>
                           <input
                             type="range"
@@ -3581,10 +3803,10 @@ export function App() {
                                 node: { ...selectedNode, contrast: Number(e.target.value) },
                               })
                             }
-                            className="w-full accent-violet-400"
+                            className="w-full"
                           />
                         </label>
-                        <div className="grid grid-cols-2 gap-1.5">
+                        <div className="grid grid-cols-2 gap-1.5 text-[#475569]">
                           {(
                             [
                               ['Crop L', 'left'],
@@ -3616,14 +3838,14 @@ export function App() {
                                     },
                                   })
                                 }
-                                className="w-full accent-sky-400"
+                                className="w-full"
                               />
                             </label>
                           ))}
                         </div>
-                        <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900/70 p-2">
+                        <div className="space-y-1.5 rounded-lg border border-[#E2E7EF] bg-white p-2">
                           <label className="flex items-center justify-between">
-                            <span className="font-semibold text-teal-300">Calibrated Scale Bar</span>
+                            <span className="font-semibold text-[#111827]">Calibrated Scale Bar</span>
                             <input
                               type="checkbox"
                               checked={Boolean(selectedNode.scale_bar?.enabled)}
@@ -3664,7 +3886,7 @@ export function App() {
                                       },
                                     })
                                   }
-                                  className="flex-1 rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-100"
+                                  className="flex-1 rounded-md border border-[#D8E0EA] bg-white px-1.5 py-0.5 text-[#111827]"
                                 />
                                 <input
                                   type="color"
@@ -3701,14 +3923,14 @@ export function App() {
                                     },
                                   })
                                 }
-                                className="w-full accent-teal-400"
+                                className="w-full"
                               />
                             </div>
                           )}
                         </div>
-                        <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900/70 p-2">
+                        <div className="space-y-1.5 rounded-lg border border-[#E2E7EF] bg-white p-2">
                           <label className="flex items-center justify-between">
-                            <span className="font-semibold text-amber-300">
+                            <span className="font-semibold text-[#111827]">
                               Gel / Blot Lanes &amp; kDa Ladder
                             </span>
                             <input
@@ -3765,7 +3987,7 @@ export function App() {
                                   })
                                 }
                                 placeholder="Lanes (comma separated)"
-                                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-100"
+                                className="w-full rounded-md border border-[#D8E0EA] bg-white px-1.5 py-0.5 text-[#111827]"
                               />
                               <div className="flex gap-1">
                                 <button
@@ -3787,7 +4009,7 @@ export function App() {
                                       },
                                     })
                                   }
-                                  className="flex-1 rounded border border-slate-700 bg-slate-800 py-0.5 text-[10px] hover:bg-slate-700"
+                                  className="flex-1 rounded-md border border-[#E2E7EF] bg-[#FAFBFD] py-0.5 text-[10px] hover:bg-[#F1F5F9]"
                                 >
                                   High MW
                                 </button>
@@ -3810,7 +4032,7 @@ export function App() {
                                       },
                                     })
                                   }
-                                  className="flex-1 rounded border border-slate-700 bg-slate-800 py-0.5 text-[10px] hover:bg-slate-700"
+                                  className="flex-1 rounded-md border border-[#E2E7EF] bg-[#FAFBFD] py-0.5 text-[10px] hover:bg-[#F1F5F9]"
                                 >
                                   Low MW
                                 </button>
@@ -3822,10 +4044,10 @@ export function App() {
                     )}
 
                     {selectedNode.node_type === 'vector_path' && (
-                      <div className="space-y-2 border-t border-slate-800 pt-2 text-[11px]">
-                        <div className="font-semibold text-sky-300">Bezier Vector Path</div>
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5 text-[11px]">
+                        <div className="font-semibold text-[#111827]">Bezier Vector Path</div>
                         <div className="grid grid-cols-2 gap-1.5">
-                          <label className="flex items-center justify-between rounded bg-slate-800 px-2 py-1">
+                          <label className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]">
                             <span>Stroke</span>
                             <input
                               type="color"
@@ -3838,7 +4060,7 @@ export function App() {
                               }
                             />
                           </label>
-                          <label className="flex items-center justify-between rounded bg-slate-800 px-2 py-1">
+                          <label className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]">
                             <span>Dashed</span>
                             <input
                               type="checkbox"
@@ -3860,7 +4082,7 @@ export function App() {
                               node: { ...selectedNode, end_arrow: e.target.value },
                             })
                           }
-                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                          className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 text-[#111827]"
                         >
                           <option value="activation_arrow">Arrowhead (→)</option>
                           <option value="inhibition_t_bar">Inhibition (⊣)</option>
@@ -3870,8 +4092,8 @@ export function App() {
                     )}
 
                     {selectedNode.node_type === 'curved_text' && (
-                      <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px]">
-                        <div className="font-semibold text-sky-300">Curved Path Text</div>
+                      <div className="space-y-1.5 border-t border-[#E2E7EF] pt-2.5 text-[11px]">
+                        <div className="font-semibold text-[#111827]">Curved Path Text</div>
                         <input
                           type="text"
                           data-testid="curved-text-input"
@@ -3882,14 +4104,14 @@ export function App() {
                               node: { ...selectedNode, text: e.target.value },
                             })
                           }
-                          className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-slate-100"
+                          className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 text-[#111827]"
                         />
                       </div>
                     )}
 
                     {selectedNode.node_type === 'table' && (
-                      <div className="space-y-1.5 border-t border-slate-800 pt-2">
-                        <div className="text-[10px] text-slate-400">
+                      <div className="space-y-1.5 border-t border-[#E2E7EF] pt-2.5">
+                        <div className="text-[10px] text-[#64748B]">
                           Double-click any cell on the canvas to edit inline (Tab moves to next cell).
                         </div>
                         <div className="flex gap-1.5">
@@ -3919,7 +4141,7 @@ export function App() {
                                 `Added row to ${selectedNode.id}`
                               );
                             }}
-                            className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                            className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                           >
                             + Add Row
                           </button>
@@ -3949,7 +4171,7 @@ export function App() {
                                 `Added column to ${selectedNode.id}`
                               );
                             }}
-                            className="flex-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] hover:bg-slate-700"
+                            className="flex-1 rounded-md border border-[#E2E7EF] bg-white py-1 text-[10px] font-medium text-[#334155] hover:bg-[#F7F8FA]"
                           >
                             + Add Col
                           </button>
@@ -3958,10 +4180,10 @@ export function App() {
                     )}
 
                     {selectedNode.node_type === 'rich_text' && (
-                      <label className="block space-y-1 border-t border-slate-800 pt-2">
+                      <label className="block space-y-1 border-t border-[#E2E7EF] pt-2.5 text-[#475569]">
                         <div className="flex justify-between">
                           <span>Font Size (pt)</span>
-                          <span className="font-mono text-sky-300">
+                          <span className="font-mono font-semibold text-[#1A73E8]">
                             {selectedNode.font_size_pt.toFixed(1)} pt
                           </span>
                         </div>
@@ -3977,13 +4199,13 @@ export function App() {
                               node: { ...selectedNode, font_size_pt: parseFloat(e.target.value) },
                             })
                           }
-                          className="w-full accent-sky-400"
+                          className="w-full"
                         />
                       </label>
                     )}
 
                     {selectedNode.node_type === 'antibody' && (
-                      <div className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-2">
+                      <div className="grid grid-cols-2 gap-1.5 border-t border-[#E2E7EF] pt-2.5">
                         {(
                           [
                             ['Fab L', 'fab_left_color'],
@@ -3992,7 +4214,10 @@ export function App() {
                             ['Hinge', 'hinge_color'],
                           ] as const
                         ).map(([label, key]) => (
-                          <label key={key} className="flex items-center justify-between rounded bg-slate-800 px-2 py-1">
+                          <label
+                            key={key}
+                            className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]"
+                          >
                             <span>{label}</span>
                             <input
                               type="color"
@@ -4010,42 +4235,46 @@ export function App() {
                     )}
                   </div>
                 ) : (
-                  <p className="text-slate-400">Select a node on the canvas or layer tree to inspect.</p>
+                  <div className="rounded-xl border border-dashed border-[#E2E7EF] bg-[#FAFBFD] p-3 text-center text-[11px] text-[#64748B]">
+                    Select an object on the canvas or layer tree to inspect its properties.
+                  </div>
                 )}
 
                 <div className="space-y-1">
-                  <div className="font-semibold uppercase tracking-wider text-slate-400">
-                    Layer Tree ({doc.nodes.length})
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                    Layers ({doc.nodes.length})
                   </div>
-                  {doc.nodes.map((node) => {
-                    const grp = doc.groups?.find((g) => g.node_ids.includes(node.id));
-                    return (
-                      <button
-                        key={node.id}
-                        type="button"
-                        onClick={() => {
-                          const nextSel = grp ? grp.node_ids : [node.id];
-                          setSelectedIds(nextSel);
-                          refreshView(tool, nextSel);
-                        }}
-                        className={`flex w-full items-center justify-between gap-1 rounded px-2 py-1.5 text-left ${
-                          selectedIds.includes(node.id)
-                            ? 'bg-sky-500/20 text-sky-200'
-                            : 'bg-slate-800/50 text-slate-300 hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="truncate">{node.id}</span>
-                        <span className="flex shrink-0 items-center gap-1">
-                          {grp && (
-                            <span className="rounded bg-teal-500/20 px-1 text-[9px] text-teal-300">
-                              {grp.name}
-                            </span>
-                          )}
-                          <span className="text-[10px] text-slate-400">{node.node_type}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
+                  <div className="space-y-1">
+                    {doc.nodes.map((node) => {
+                      const grp = doc.groups?.find((g) => g.node_ids.includes(node.id));
+                      return (
+                        <button
+                          key={node.id}
+                          type="button"
+                          onClick={() => {
+                            const nextSel = grp ? grp.node_ids : [node.id];
+                            setSelectedIds(nextSel);
+                            refreshView(tool, nextSel);
+                          }}
+                          className={`flex w-full items-center justify-between gap-1 rounded-lg border px-2.5 py-1.5 text-left transition ${
+                            selectedIds.includes(node.id)
+                              ? 'border-[#1A73E8]/40 bg-[#E8F1FD] font-medium text-[#1A73E8]'
+                              : 'border-transparent bg-[#FAFBFD] text-[#334155] hover:border-[#E2E7EF] hover:bg-[#F1F5F9]'
+                          }`}
+                        >
+                          <span className="truncate">{node.id}</span>
+                          <span className="flex shrink-0 items-center gap-1">
+                            {grp && (
+                              <span className="rounded bg-teal-50 px-1 text-[9px] font-medium text-teal-700">
+                                {grp.name}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-[#94A3B8]">{node.node_type}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
@@ -4053,21 +4282,21 @@ export function App() {
             {rightTab === 'preflight' && preflight && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <div className="font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                     Diagnostics ({preflight.diagnostics.length})
                   </div>
                   {preflight.diagnostics.length === 0 ? (
-                    <div className="rounded border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-300">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[#0F9D58]">
                       All preflight checks passed (SPDX firewall, font floor, colorblind contrast, vector integrity).
                     </div>
                   ) : (
                     preflight.diagnostics.map((d, idx) => (
                       <div
                         key={idx}
-                        className={`rounded border p-2 ${
+                        className={`rounded-xl border p-2.5 ${
                           d.severity === 'error'
-                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-200'
-                            : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                            ? 'border-rose-200 bg-rose-50 text-[#D93025]'
+                            : 'border-amber-200 bg-amber-50 text-amber-800'
                         }`}
                       >
                         <div className="font-semibold uppercase">{d.category}</div>
@@ -4077,9 +4306,9 @@ export function App() {
                   )}
                 </div>
 
-                <div className="space-y-2 border-t border-slate-800 pt-3">
+                <div className="space-y-2 border-t border-[#E2E7EF] pt-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                       Attribution Ledger
                     </span>
                     <div className="flex gap-1">
@@ -4088,10 +4317,10 @@ export function App() {
                           key={tab}
                           type="button"
                           onClick={() => setCreditTab(tab)}
-                          className={`rounded px-1.5 py-0.5 text-[10px] uppercase ${
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium uppercase ${
                             creditTab === tab
-                              ? 'bg-sky-500/30 text-sky-200'
-                              : 'bg-slate-800 text-slate-400'
+                              ? 'bg-[#E8F1FD] text-[#1A73E8]'
+                              : 'bg-[#F1F5F9] text-[#64748B]'
                           }`}
                         >
                           {tab}
@@ -4099,7 +4328,7 @@ export function App() {
                       ))}
                     </div>
                   </div>
-                  <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950 p-2 font-mono text-[10px] text-slate-300">
+                  <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5 font-mono text-[10px] text-[#334155]">
                     {creditTab === 'plain'
                       ? preflight.attribution.plain_text
                       : creditTab === 'markdown'
@@ -4113,9 +4342,11 @@ export function App() {
         </aside>
       </div>
 
-      <footer className="flex items-center justify-between border-t border-slate-800 bg-slate-900 px-3 py-1 text-[11px] text-slate-400">
-        <span data-testid="status-bar">{statusMessage}</span>
-        <span>
+      <footer className="flex h-7 shrink-0 items-center justify-between border-t border-[#E2E7EF] bg-white px-3 text-[11px] text-[#64748B]">
+        <span data-testid="status-bar" className="truncate font-medium text-[#334155]">
+          {statusMessage}
+        </span>
+        <span className="shrink-0 font-mono text-[10px] text-[#64748B]">
           {activeBoard
             ? `${activeBoard.name} · ${activeBoard.width_mm.toFixed(1)} × ${activeBoard.height_mm.toFixed(1)} mm`
             : ''}
@@ -4163,29 +4394,35 @@ export function App() {
   );
 }
 
-function ToolBtn({
+function ToolbarIconBtn({
   active,
+  title,
   label,
   onClick,
   testId,
+  children,
 }: {
   active: boolean;
-  label: string;
+  title: string;
+  label?: string;
   onClick: () => void;
   testId?: string;
+  children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       data-testid={testId}
+      title={title}
       onClick={onClick}
-      className={`rounded border px-2 py-1.5 text-left font-medium transition ${
+      className={`flex h-7 items-center gap-1 rounded-lg px-2 font-medium transition ${
         active
-          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
-          : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+          ? 'bg-[#E8F1FD] text-[#1A73E8] ring-1 ring-[#1A73E8]/30'
+          : 'text-[#475569] hover:bg-[#EDF1F7] hover:text-[#111827]'
       }`}
     >
-      {label}
+      {children}
+      {label && <span>{label}</span>}
     </button>
   );
 }
