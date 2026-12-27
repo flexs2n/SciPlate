@@ -593,44 +593,28 @@ fn render_kaplan_meier_plot(
     let map_x = |t: f64| left + (t / x_max).clamp(0.0, 1.0) * plot_w;
     let map_y = |s: f64| top + (1.0 - s.clamp(0.0, 1.0)) * plot_h;
 
-    let _ = write!(
-        out,
-        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>\
-<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.35\"/>",
-        fmt(left),
-        fmt(top),
-        fmt(left),
-        fmt(top + plot_h),
-        escape_xml(&style.axis_color),
-        fmt(left),
-        fmt(top + plot_h),
-        fmt(left + plot_w),
-        fmt(top + plot_h),
-        escape_xml(&style.axis_color)
-    );
     draw_y_ticks(out, left, top, plot_h, 0.0, 100.0, font_mm, style);
-
-    let _ = write!(
-        out,
-        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">{}</text>",
-        fmt(left + plot_w * 0.5),
-        fmt(top + plot_h + 7.2),
-        escape_xml(&style.font_family),
-        fmt(font_mm * 0.85),
-        escape_xml(&style.axis_color),
-        escape_xml(&dataset.x_label)
-    );
-    let _ = write!(
-        out,
-        "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" transform=\"rotate(-90 {} {})\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">Survival (%)</text>",
-        fmt(3.4),
-        fmt(top + plot_h * 0.5),
-        fmt(3.4),
-        fmt(top + plot_h * 0.5),
-        escape_xml(&style.font_family),
-        fmt(font_mm * 0.85),
-        escape_xml(&style.axis_color)
-    );
+    for step in 0..=4 {
+        let frac = step as f64 / 4.0;
+        let t_val = x_max * frac;
+        let sx = left + plot_w * frac;
+        let _ = write!(
+            out,
+            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"0.28\"/>\
+<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"{}, sans-serif\" font-size=\"{}\" fill=\"{}\">{:.0}</text>",
+            fmt(sx),
+            fmt(top + plot_h),
+            fmt(sx),
+            fmt(top + plot_h + 1.0),
+            escape_xml(&style.axis_color),
+            fmt(sx),
+            fmt(top + plot_h + 3.4),
+            escape_xml(&style.font_family),
+            fmt(font_mm * 0.78),
+            escape_xml(&style.axis_color),
+            t_val
+        );
+    }
 
     let Ok(lr) = log_rank_test(&survival_groups) else {
         return "Insufficient survival observations".to_string();

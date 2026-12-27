@@ -173,7 +173,7 @@ export function App() {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeArtboardId, setActiveArtboardId] = useState<string>('board_1');
   const [showHandles, setShowHandles] = useState(true);
-  const [zoom, setZoom] = useState(1.25);
+  const [zoom, setZoom] = useState(1.05);
   const [panMm, setPanMm] = useState<PointMm>({ x: 0, y: 0 });
   const [statusMessage, setStatusMessage] = useState('Ready — Rust-WASM kernel active');
 
@@ -533,7 +533,7 @@ export function App() {
 
   const resetViewport = useCallback(() => {
     const nextZoom =
-      doc?.document_mode === 'slides' ? 0.85 : doc?.document_mode === 'poster' ? 0.3 : 1.25;
+      doc?.document_mode === 'slides' ? 0.85 : doc?.document_mode === 'poster' ? 0.3 : 1.05;
     panMmRef.current = { x: 0, y: 0 };
     setPanMm({ x: 0, y: 0 });
     setZoom(nextZoom);
@@ -1946,7 +1946,7 @@ export function App() {
     const firstId = nextDoc.artboards[0]?.id ?? 'board_1';
     setActiveArtboardId(firstId);
     setSelectedIds([]);
-    const nextZoom = mode === 'slides' ? 0.85 : mode === 'poster' ? 0.3 : 1.25;
+    const nextZoom = mode === 'slides' ? 0.85 : mode === 'poster' ? 0.3 : 1.05;
     panMmRef.current = { x: 0, y: 0 };
     setPanMm({ x: 0, y: 0 });
     setZoom(nextZoom);
@@ -2051,12 +2051,12 @@ export function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
-      <header className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px]">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="shrink-0 rounded bg-teal-500/20 px-2 py-0.5 font-bold text-teal-300">
             SciPlate v2.0
           </span>
-          <div className="flex overflow-hidden rounded border border-slate-700 bg-slate-800">
+          <div className="flex shrink-0 overflow-hidden rounded border border-slate-700 bg-slate-800">
             {(['illustration', 'poster', 'slides'] as const).map((m) => (
               <button
                 key={m}

@@ -168,7 +168,7 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
 
     await page.mouse.move(tx, ty);
     await page.mouse.wheel(0, -120);
-    await expect(page.getByText(/13[5-9]%|14\d%/)).toBeVisible();
+    await expect(page.getByText(/11[5-9]%|12\d%/)).toBeVisible();
 
     const dataTransfer = await page.evaluateHandle(() => {
       const dt = new DataTransfer();
