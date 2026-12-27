@@ -44,6 +44,7 @@ export interface StudioRenderOptions {
   posterSections?: Record<string, { x: number; y: number; width: number; height: number }>;
   marqueeRect?: RectMm | null;
   freehandPoints?: PointMm[] | null;
+  penVertices?: PointMm[] | null;
   connectorDraft?: ConnectorDraftOverlay | null;
   snapGuides?: SnapGuide[] | null;
 }
@@ -283,6 +284,27 @@ export function renderStudioDocument(
       ctx.lineTo(options.freehandPoints[i].x, options.freehandPoints[i].y);
     }
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (options.penVertices && options.penVertices.length >= 1) {
+    ctx.save();
+    ctx.strokeStyle = '#0EA5E9';
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([1.4, 0.9]);
+    ctx.beginPath();
+    ctx.moveTo(options.penVertices[0].x, options.penVertices[0].y);
+    for (let i = 1; i < options.penVertices.length; i++) {
+      ctx.lineTo(options.penVertices[i].x, options.penVertices[i].y);
+    }
+    if (options.hoverMm) {
+      ctx.lineTo(options.hoverMm.x, options.hoverMm.y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const pt of options.penVertices) {
+      drawHandle(ctx, pt, '#0EA5E9', '#FFFFFF', 1.2);
+    }
     ctx.restore();
   }
 
@@ -708,6 +730,11 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeNode): void {
   ctx.beginPath();
   if (shape.kind === 'rectangle') {
     ctx.rect(shape.bounds.x, shape.bounds.y, shape.bounds.width, shape.bounds.height);
+    ctx.fillStyle = shape.fill_color;
+    ctx.fill();
+    ctx.strokeStyle = shape.stroke_color;
+    ctx.lineWidth = shape.stroke_width_mm;
+    ctx.stroke();
   } else if (shape.kind === 'rounded_box') {
     ctx.roundRect(
       shape.bounds.x,
@@ -716,6 +743,52 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeNode): void {
       shape.bounds.height,
       shape.corner_radius_mm
     );
+    ctx.fillStyle = shape.fill_color;
+    ctx.fill();
+    ctx.strokeStyle = shape.stroke_color;
+    ctx.lineWidth = shape.stroke_width_mm;
+    ctx.stroke();
+  } else if (shape.kind === 'zoom_loupe') {
+    ctx.ellipse(
+      cx,
+      cy,
+      shape.bounds.width * 0.5,
+      shape.bounds.height * 0.5,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.save();
+    ctx.globalAlpha = 0.12 * shape.opacity;
+    ctx.fillStyle = shape.fill_color;
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = shape.stroke_color;
+    ctx.lineWidth = Math.max(0.45, shape.stroke_width_mm);
+    ctx.setLineDash([2.0, 1.2]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (shape.kind === 'brace_left' || shape.kind === 'brace_right') {
+    const x0 = shape.bounds.x;
+    const y0 = shape.bounds.y;
+    const w = Math.max(2.0, shape.bounds.width);
+    const h = Math.max(6.0, shape.bounds.height);
+    const ym = y0 + h * 0.5;
+    const outerX = shape.kind === 'brace_left' ? x0 + w : x0;
+    const tipX = shape.kind === 'brace_left' ? x0 : x0 + w;
+    const midX = x0 + w * 0.5;
+    ctx.moveTo(outerX, y0);
+    ctx.quadraticCurveTo(midX, y0, midX, y0 + h * 0.18);
+    ctx.lineTo(midX, ym - h * 0.14);
+    ctx.quadraticCurveTo(midX, ym, tipX, ym);
+    ctx.quadraticCurveTo(midX, ym, midX, ym + h * 0.14);
+    ctx.lineTo(midX, y0 + h * 0.82);
+    ctx.quadraticCurveTo(midX, y0 + h, outerX, y0 + h);
+    ctx.strokeStyle = shape.stroke_color;
+    ctx.lineWidth = Math.max(0.45, shape.stroke_width_mm);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
   } else {
     ctx.ellipse(
       cx,
@@ -726,12 +799,12 @@ function drawShape(ctx: CanvasRenderingContext2D, shape: ShapeNode): void {
       0,
       Math.PI * 2
     );
+    ctx.fillStyle = shape.fill_color;
+    ctx.fill();
+    ctx.strokeStyle = shape.stroke_color;
+    ctx.lineWidth = shape.stroke_width_mm;
+    ctx.stroke();
   }
-  ctx.fillStyle = shape.fill_color;
-  ctx.fill();
-  ctx.strokeStyle = shape.stroke_color;
-  ctx.lineWidth = shape.stroke_width_mm;
-  ctx.stroke();
   ctx.restore();
 }
 
@@ -1219,6 +1292,40 @@ function drawImageNode(
     ctx.font = `700 ${fontMm}px "Liberation Sans", sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillText(sb.label, bx + barW * 0.5, by - 0.9);
+  }
+
+  if (imgNode.gel_annotation?.enabled) {
+    const gel = imgNode.gel_annotation;
+    const fontMm = Math.max(1.9, Math.min(3.0, imgNode.height_mm * 0.065));
+    ctx.strokeStyle = gel.label_color;
+    ctx.fillStyle = gel.label_color;
+    if (gel.lanes.length > 0) {
+      const laneW = imgNode.width_mm / gel.lanes.length;
+      ctx.font = `600 ${fontMm}px "Liberation Sans", sans-serif`;
+      ctx.textAlign = 'center';
+      for (let i = 0; i < gel.lanes.length; i++) {
+        const lx = imgNode.position.x + laneW * (i + 0.5);
+        ctx.beginPath();
+        ctx.moveTo(lx, imgNode.position.y - 0.9);
+        ctx.lineTo(lx, imgNode.position.y);
+        ctx.lineWidth = 0.28;
+        ctx.stroke();
+        ctx.fillText(gel.lanes[i], lx, imgNode.position.y - 1.5);
+      }
+    }
+    ctx.font = `600 ${fontMm * 0.92}px "Liberation Sans", sans-serif`;
+    ctx.textAlign = 'right';
+    for (const marker of gel.ladder_markers) {
+      const my =
+        imgNode.position.y +
+        imgNode.height_mm * Math.max(0.02, Math.min(0.98, marker.y_fraction));
+      ctx.beginPath();
+      ctx.moveTo(imgNode.position.x - 1.4, my);
+      ctx.lineTo(imgNode.position.x, my);
+      ctx.lineWidth = 0.32;
+      ctx.stroke();
+      ctx.fillText(marker.label, imgNode.position.x - 2.0, my + fontMm * 0.34);
+    }
   }
 
   ctx.restore();

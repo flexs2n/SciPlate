@@ -29,6 +29,7 @@ struct AppState {
     registry: Mutex<IconRegistry>,
     pack_source: Mutex<String>,
     pack_path: Mutex<Option<PathBuf>>,
+    pending_open_file: Mutex<Option<String>>,
     watch_stop: Mutex<Option<Arc<AtomicBool>>>,
 }
 
@@ -102,6 +103,15 @@ fn sanitize_accession(raw: &str) -> Result<String, String> {
         return Err("enter a valid 4-character PDB ID (e.g. 1CRN) or UniProt accession (e.g. P69905)".to_string());
     }
     Ok(cleaned)
+}
+
+#[tauri::command]
+fn consume_pending_open_file(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    let mut guard = state
+        .pending_open_file
+        .lock()
+        .map_err(|err| err.to_string())?;
+    Ok(guard.take())
 }
 
 #[tauri::command]
@@ -529,15 +539,20 @@ fn main() {
         .setup(|app| {
             let app_data_dir = app.path().app_data_dir().ok();
             let (registry, source, path) = initialize_starter_registry(app_data_dir);
+            let launch_biofig = std::env::args()
+                .skip(1)
+                .find(|arg| arg.to_ascii_lowercase().ends_with(".biofig") && Path::new(arg).exists());
             app.manage(AppState {
                 registry: Mutex::new(registry),
                 pack_source: Mutex::new(source),
                 pack_path: Mutex::new(path),
+                pending_open_file: Mutex::new(launch_biofig),
                 watch_stop: Mutex::new(None),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            consume_pending_open_file,
             open_biofig,
             save_biofig,
             pick_open_biofig_dialog,

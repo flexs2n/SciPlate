@@ -303,4 +303,42 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(page.getByTestId('btn-download-plot-svg')).toBeEnabled();
     await page.getByRole('button', { name: 'Close' }).click();
   });
+
+  test('supports Multi-Panel Grid, Typography Unifier, Zoom Loupe callout, Click-Pen, Violin KDE, and Clustered Heatmap', async ({
+    page,
+  }) => {
+    const canvas = page.getByTestId('studio-canvas');
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) {
+      return;
+    }
+
+    await page.getByTestId('tool-add_zoom_loupe').click();
+    await page.mouse.click(box.x + box.width * 0.48, box.y + box.height * 0.48);
+    await expect(page.getByTestId('status-bar')).toContainText('Added Zoom Loupe callout');
+
+    await page.getByTestId('tool-draw_pen').click();
+    await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.3);
+    await page.mouse.click(box.x + box.width * 0.35, box.y + box.height * 0.4);
+    await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.32);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('status-bar')).toContainText('Committed 3-point Bezier pen path');
+
+    await page.getByTestId('btn-grid-2x2').click();
+    await expect(page.getByTestId('status-bar')).toContainText(
+      'Arranged panels into 2×2 publication grid'
+    );
+
+    await page.getByTestId('btn-unify-typography').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Unified typography');
+
+    await page.getByTestId('btn-graphing').click();
+    await page.getByRole('button', { name: 'Violin KDE' }).click();
+    await expect(page.getByText(/Violin KDE · One-way ANOVA/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Interferon RNA-Seq Expression Heatmap' }).click();
+    await expect(page.getByText(/Clustered Z-Score Heatmap/)).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
+  });
 });

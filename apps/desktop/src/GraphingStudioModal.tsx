@@ -51,8 +51,11 @@ const PALETTE_PRESETS: Record<string, string[]> = {
 };
 
 function defaultPlotKindForDataset(ds: DatasetTable): PlotKind {
+  const lower = ds.title.toLowerCase();
+  if (lower.includes('heatmap')) {
+    return 'heatmap';
+  }
   if (ds.kind === 'xy_replicates') {
-    const lower = ds.title.toLowerCase();
     if (lower.includes('survival') || lower.includes('kaplan')) {
       return 'kaplan_meier';
     }
@@ -325,8 +328,8 @@ export function GraphingStudioModal({
                 <tbody>
                   {Array.from({ length: maxRows }).map((_, rowIdx) => (
                     <tr key={rowIdx} className="border-b border-slate-800/60">
-                      <td className="px-2 py-1 font-mono text-[10px] text-slate-500">
-                        {rowIdx + 1}
+                      <td className="px-2 py-1 font-mono text-[10px] text-slate-400">
+                        {dataset.row_labels?.[rowIdx] ?? rowIdx + 1}
                       </td>
                       {dataset.kind === 'xy_replicates' && (
                         <td className="px-1.5 py-1">
@@ -547,6 +550,8 @@ export function GraphingStudioModal({
                 [
                   ['bar_with_points', 'Bar + Points'],
                   ['box_whisker', 'Box & Whisker'],
+                  ['violin', 'Violin KDE'],
+                  ['heatmap', 'Clustered Heatmap'],
                   ['dose_response_4pl', '4PL Dose-Response'],
                   ['michaelis_menten', 'Michaelis-Menten'],
                   ['linear_fit', 'Linear Fit'],

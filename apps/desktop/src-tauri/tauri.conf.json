@@ -35,6 +35,15 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Open-source scientific visual communication suite",
-    "category": "Education"
+    "category": "Education",
+    "fileAssociations": [
+      {
+        "ext": ["biofig"],
+        "name": "SciPlate Scientific Figure",
+        "description": "SciPlate Open Scientific Vector Figure (.biofig)",
+        "mimeType": "application/vnd.sciplate.biofig+json",
+        "role": "Editor"
+      }
+    ]
   }
 }

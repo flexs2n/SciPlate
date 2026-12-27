@@ -40,6 +40,7 @@ import {
 } from './hitTest';
 import { applyTextChangeToSpans, toggleFormatOnRange, type SpanFormatAction } from './richTextEdit';
 import {
+  consumePendingOpenFile,
   exportNativeFigure,
   getIconPackStatus,
   installFullIconPack,
@@ -133,6 +134,7 @@ export function App() {
   const spacePressedRef = useRef<boolean>(false);
   const marqueeRectRef = useRef<RectMm | null>(null);
   const freehandPointsRef = useRef<PointMm[] | null>(null);
+  const penVerticesRef = useRef<PointMm[]>([]);
   const connectorDraftRef = useRef<ConnectorDraftOverlay | null>(null);
   const snapGuidesRef = useRef<SnapGuide[]>([]);
   const inlineTextInputRef = useRef<HTMLInputElement | null>(null);
@@ -348,6 +350,7 @@ export function App() {
             >,
             marqueeRect: marqueeRectRef.current,
             freehandPoints: freehandPointsRef.current,
+            penVertices: penVerticesRef.current,
             connectorDraft: connectorDraftRef.current,
             snapGuides: snapGuidesRef.current,
           }
@@ -381,6 +384,7 @@ export function App() {
         posterSections,
         marqueeRect: marqueeRectRef.current,
         freehandPoints: freehandPointsRef.current,
+        penVertices: penVerticesRef.current,
         connectorDraft: connectorDraftRef.current,
         snapGuides: snapGuidesRef.current,
       });
@@ -456,6 +460,18 @@ export function App() {
       return;
     }
     getIconPackStatus().then(setPackStatus).catch(() => void 0);
+    consumePendingOpenFile()
+      .then(async (pendingPath) => {
+        if (!pendingPath || !editorRef.current) {
+          return;
+        }
+        const loaded = await openNativeBiofig(pendingPath);
+        editorRef.current.load_json(JSON.stringify(loaded));
+        await watchNativeBiofig(pendingPath);
+        setStatusMessage(`Opened ${pendingPath} via file association`);
+        refreshView();
+      })
+      .catch(() => void 0);
     try {
       const saved = window.localStorage.getItem('sciplate_autosave_v2');
       if (saved && saved.length > 100) {
@@ -668,11 +684,17 @@ export function App() {
         );
         return;
       }
+      if (event.key === 'Enter' && tool === 'draw_pen' && penVerticesRef.current.length >= 2) {
+        event.preventDefault();
+        commitPenVertices();
+        return;
+      }
       if (event.key === 'Escape') {
         setTool('select');
         setSelectedIds([]);
         marqueeRectRef.current = null;
         freehandPointsRef.current = null;
+        penVerticesRef.current = [];
         connectorDraftRef.current = null;
         refreshView('select', []);
         return;
@@ -813,7 +835,97 @@ export function App() {
         `Added Native Table (${id})`
       );
       setSelectedIds([id]);
+    } else if (kind === 'add_zoom_loupe') {
+      const id = nextId('loupe');
+      execute(
+        {
+          command: 'add_node',
+          artboard_id: boardId,
+          node: {
+            node_type: 'shape',
+            id,
+            name: 'Zoom Loupe',
+            kind: 'zoom_loupe',
+            bounds: { x: at.x - 14, y: at.y - 14, width: 28, height: 28 },
+            rotation_rad: 0,
+            fill_color: '#38BDF8',
+            stroke_color: '#0284C7',
+            stroke_width_mm: 0.5,
+            corner_radius_mm: 0,
+            opacity: 1,
+            eraser_strokes: [],
+          },
+        },
+        `Added Zoom Loupe callout (${id})`
+      );
+      setSelectedIds([id]);
+    } else if (kind === 'add_brace') {
+      const id = nextId('brace');
+      execute(
+        {
+          command: 'add_node',
+          artboard_id: boardId,
+          node: {
+            node_type: 'shape',
+            id,
+            name: 'Domain Bracket',
+            kind: 'brace_right',
+            bounds: { x: at.x - 4, y: at.y - 16, width: 8, height: 32 },
+            rotation_rad: 0,
+            fill_color: 'none',
+            stroke_color: '#1D3557',
+            stroke_width_mm: 0.55,
+            corner_radius_mm: 0,
+            opacity: 1,
+            eraser_strokes: [],
+          },
+        },
+        `Added Scientific Bracket (${id})`
+      );
+      setSelectedIds([id]);
     }
+    setTool('select');
+  };
+
+  const commitPenVertices = () => {
+    const pts = penVerticesRef.current;
+    penVerticesRef.current = [];
+    if (pts.length < 2) {
+      refreshView();
+      return;
+    }
+    const boardId = activeArtboardId || doc?.artboards[0]?.id || 'board_1';
+    const segments = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p3 = pts[i + 1];
+      const prev = pts[Math.max(0, i - 1)];
+      const next = pts[Math.min(pts.length - 1, i + 2)];
+      const p1 = { x: p0.x + (p3.x - prev.x) / 6, y: p0.y + (p3.y - prev.y) / 6 };
+      const p2 = { x: p3.x - (next.x - p0.x) / 6, y: p3.y - (next.y - p0.y) / 6 };
+      segments.push({ p0, p1, p2, p3 });
+    }
+    const id = nextId('path');
+    execute(
+      {
+        command: 'add_node',
+        artboard_id: boardId,
+        node: {
+          node_type: 'vector_path',
+          id,
+          name: 'Multi-Point Pen Path',
+          path: { segments, closed: false },
+          stroke_color: '#1D3557',
+          stroke_width_mm: 0.5,
+          fill_color: null,
+          dashed: false,
+          end_arrow: 'activation_arrow',
+          opacity: 1,
+        },
+      },
+      `Committed ${pts.length}-point Bezier pen path (${id})`
+    );
+    setSelectedIds([id]);
     setTool('select');
   };
 
@@ -1161,7 +1273,11 @@ export function App() {
     hoverMmRef.current = pt;
 
     if (!drag) {
-      if (tool === 'scissors' || tool === 'eraser') {
+      if (
+        tool === 'scissors' ||
+        tool === 'eraser' ||
+        (tool === 'draw_pen' && penVerticesRef.current.length > 0)
+      ) {
         refreshView();
       }
       return;
@@ -1290,6 +1406,20 @@ export function App() {
     if (drag?.kind === 'freehand') {
       const pts = drag.points;
       freehandPointsRef.current = null;
+      if (drag.tool === 'draw_pen') {
+        const start = pts[0];
+        const end = pts[pts.length - 1];
+        const span = Math.hypot(end.x - start.x, end.y - start.y);
+        if (span < 4.0) {
+          penVerticesRef.current = [...penVerticesRef.current, start];
+          setStatusMessage(
+            `Pen vertex ${penVerticesRef.current.length} placed (click more, Enter or double-click to finish)`
+          );
+          refreshView();
+          return;
+        }
+        penVerticesRef.current = [];
+      }
       commitFreehandBrush(drag.tool, pts);
       return;
     }
@@ -1856,6 +1986,10 @@ export function App() {
     if (!editor || !doc) {
       return;
     }
+    if (tool === 'draw_pen' && penVerticesRef.current.length >= 2) {
+      commitPenVertices();
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     const pt = clientToArtboardMm(
       event.clientX,
@@ -2322,6 +2456,8 @@ export function App() {
                   <ToolBtn testId="tool-add_antibody" active={tool === 'add_antibody'} label="+ Antibody" onClick={() => setTool('add_antibody')} />
                   <ToolBtn testId="tool-add_text" active={tool === 'add_text'} label="+ Text (T)" onClick={() => setTool('add_text')} />
                   <ToolBtn testId="tool-add_table" active={tool === 'add_table'} label="+ Table" onClick={() => setTool('add_table')} />
+                  <ToolBtn testId="tool-add_zoom_loupe" active={tool === 'add_zoom_loupe'} label="+ Zoom Loupe" onClick={() => setTool('add_zoom_loupe')} />
+                  <ToolBtn testId="tool-add_brace" active={tool === 'add_brace'} label="+ Bracket" onClick={() => setTool('add_brace')} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-1.5">
@@ -2353,6 +2489,45 @@ export function App() {
                       className="hidden"
                     />
                   </label>
+                  <button
+                    type="button"
+                    data-testid="btn-grid-2x2"
+                    onClick={() =>
+                      execute(
+                        {
+                          command: 'arrange_panel_grid',
+                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                          node_ids: selectedIds,
+                          columns: 2,
+                          gutter_mm: 8.0,
+                          margin_mm: 10.0,
+                        },
+                        'Arranged panels into 2×2 publication grid'
+                      )
+                    }
+                    className="rounded border border-teal-500/40 bg-teal-500/15 px-2 py-1.5 font-medium text-teal-200 hover:bg-teal-500/25"
+                  >
+                    2×2 Panel Grid
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="btn-unify-typography"
+                    onClick={() =>
+                      execute(
+                        {
+                          command: 'unify_figure_typography',
+                          artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                          font_family: 'Liberation Sans',
+                          font_size_pt: 8.0,
+                          stroke_width_mm: 0.35,
+                        },
+                        'Unified typography (8 pt Liberation Sans) & 0.35 mm strokes'
+                      )
+                    }
+                    className="rounded border border-amber-500/40 bg-amber-500/15 px-2 py-1.5 font-medium text-amber-200 hover:bg-amber-500/25"
+                  >
+                    Unify 8pt / 0.35mm
+                  </button>
                 </div>
 
                 {tool === 'connect' && (
@@ -3528,6 +3703,118 @@ export function App() {
                                 }
                                 className="w-full accent-teal-400"
                               />
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-1.5 rounded border border-slate-800 bg-slate-900/70 p-2">
+                          <label className="flex items-center justify-between">
+                            <span className="font-semibold text-amber-300">
+                              Gel / Blot Lanes &amp; kDa Ladder
+                            </span>
+                            <input
+                              type="checkbox"
+                              data-testid="toggle-gel-annotator"
+                              checked={Boolean(selectedNode.gel_annotation?.enabled)}
+                              onChange={(e) =>
+                                execute({
+                                  command: 'replace_node',
+                                  node: {
+                                    ...selectedNode,
+                                    gel_annotation: {
+                                      enabled: e.target.checked,
+                                      lanes: selectedNode.gel_annotation?.lanes ?? [
+                                        'Ctrl',
+                                        '1 µM',
+                                        '10 µM',
+                                        '100 µM',
+                                      ],
+                                      ladder_markers:
+                                        selectedNode.gel_annotation?.ladder_markers ?? [
+                                          { label: '130 kDa', y_fraction: 0.16 },
+                                          { label: '70 kDa', y_fraction: 0.38 },
+                                          { label: '55 kDa', y_fraction: 0.58 },
+                                          { label: '35 kDa', y_fraction: 0.8 },
+                                        ],
+                                      label_color:
+                                        selectedNode.gel_annotation?.label_color ?? '#0F172A',
+                                    },
+                                  },
+                                })
+                              }
+                            />
+                          </label>
+                          {selectedNode.gel_annotation?.enabled && (
+                            <div className="space-y-1">
+                              <input
+                                type="text"
+                                data-testid="gel-lanes-input"
+                                value={selectedNode.gel_annotation.lanes.join(', ')}
+                                onChange={(e) =>
+                                  execute({
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      gel_annotation: {
+                                        ...selectedNode.gel_annotation!,
+                                        lanes: e.target.value
+                                          .split(',')
+                                          .map((s) => s.trim())
+                                          .filter((s) => s.length > 0),
+                                      },
+                                    },
+                                  })
+                                }
+                                placeholder="Lanes (comma separated)"
+                                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-slate-100"
+                              />
+                              <div className="flex gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    execute({
+                                      command: 'replace_node',
+                                      node: {
+                                        ...selectedNode,
+                                        gel_annotation: {
+                                          ...selectedNode.gel_annotation!,
+                                          ladder_markers: [
+                                            { label: '250 kDa', y_fraction: 0.12 },
+                                            { label: '130 kDa', y_fraction: 0.32 },
+                                            { label: '70 kDa', y_fraction: 0.56 },
+                                            { label: '35 kDa', y_fraction: 0.82 },
+                                          ],
+                                        },
+                                      },
+                                    })
+                                  }
+                                  className="flex-1 rounded border border-slate-700 bg-slate-800 py-0.5 text-[10px] hover:bg-slate-700"
+                                >
+                                  High MW
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    execute({
+                                      command: 'replace_node',
+                                      node: {
+                                        ...selectedNode,
+                                        gel_annotation: {
+                                          ...selectedNode.gel_annotation!,
+                                          ladder_markers: [
+                                            { label: '70 kDa', y_fraction: 0.15 },
+                                            { label: '42 kDa', y_fraction: 0.42 },
+                                            { label: '25 kDa', y_fraction: 0.68 },
+                                            { label: '15 kDa', y_fraction: 0.88 },
+                                          ],
+                                        },
+                                      },
+                                    })
+                                  }
+                                  className="flex-1 rounded border border-slate-700 bg-slate-800 py-0.5 text-[10px] hover:bg-slate-700"
+                                >
+                                  Low MW
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>

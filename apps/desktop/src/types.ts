@@ -160,12 +160,15 @@ export interface DatasetTable {
   x_label: string;
   y_label: string;
   x_values: number[];
+  row_labels?: string[];
   groups: DataGroup[];
 }
 
 export type PlotKind =
   | 'bar_with_points'
   | 'box_whisker'
+  | 'violin'
+  | 'heatmap'
   | 'dose_response_4pl'
   | 'michaelis_menten'
   | 'linear_fit'
@@ -402,7 +405,7 @@ export interface ShapeNode {
   node_type: 'shape';
   id: string;
   name: string;
-  kind: 'rectangle' | 'ellipse' | 'rounded_box';
+  kind: 'rectangle' | 'ellipse' | 'rounded_box' | 'zoom_loupe' | 'brace_left' | 'brace_right';
   bounds: RectMm;
   rotation_rad: number;
   fill_color: string;
@@ -446,6 +449,18 @@ export interface ImageCrop {
   bottom: number;
 }
 
+export interface LadderMarker {
+  label: string;
+  y_fraction: number;
+}
+
+export interface GelAnnotation {
+  enabled: boolean;
+  lanes: string[];
+  ladder_markers: LadderMarker[];
+  label_color: string;
+}
+
 export interface ImageNode {
   node_type: 'image';
   id: string;
@@ -460,6 +475,7 @@ export interface ImageNode {
   contrast: number;
   crop: ImageCrop;
   scale_bar: ScaleBarSpec | null;
+  gel_annotation?: GelAnnotation | null;
 }
 
 export interface VectorPathNode {
@@ -708,4 +724,6 @@ export type StudioTool =
   | 'draw_curved_text'
   | 'add_antibody'
   | 'add_text'
-  | 'add_table';
+  | 'add_table'
+  | 'add_zoom_loupe'
+  | 'add_brace';

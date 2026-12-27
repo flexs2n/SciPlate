@@ -287,6 +287,13 @@ export async function pickExportFolderPath(): Promise<string | null> {
   return invoke<string | null>('pick_export_folder_dialog');
 }
 
+export async function consumePendingOpenFile(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string | null>('consume_pending_open_file');
+}
+
 export async function watchNativeBiofig(path: string): Promise<void> {
   if (!isTauriRuntime()) {
     return;
