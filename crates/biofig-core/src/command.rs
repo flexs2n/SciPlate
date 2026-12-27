@@ -151,6 +151,12 @@ pub enum EditorCommand {
     UngroupNodes {
         group_id: String,
     },
+    AutoLabelPanels {
+        artboard_id: String,
+        node_ids: Vec<String>,
+        font_size_pt: f64,
+        uppercase: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -502,6 +508,12 @@ impl EditorSession {
                 self.document.groups.retain(|g| g.id != group_id);
                 self.document.groups.len() != before
             }
+            EditorCommand::AutoLabelPanels {
+                artboard_id,
+                node_ids,
+                font_size_pt,
+                uppercase,
+            } => self.apply_auto_label_panels(&artboard_id, &node_ids, font_size_pt, uppercase),
         }
     }
 
@@ -694,6 +706,99 @@ impl EditorSession {
                 ZOrderDirection::SendBackward => doc_pos.saturating_sub(1),
             };
             self.document.nodes.insert(target, node);
+        }
+        true
+    }
+
+    fn apply_auto_label_panels(
+        &mut self,
+        artboard_id: &str,
+        requested_ids: &[String],
+        font_size_pt: f64,
+        uppercase: bool,
+    ) -> bool {
+        let board_ids: Vec<String> = self
+            .document
+            .artboards
+            .iter()
+            .find(|b| b.id == artboard_id)
+            .map(|b| b.node_ids.clone())
+            .unwrap_or_default();
+
+        let existing_labels: Vec<String> = self
+            .document
+            .nodes
+            .iter()
+            .filter(|n| n.id().starts_with("panel_label_"))
+            .filter(|n| board_ids.is_empty() || board_ids.iter().any(|id| id == n.id()))
+            .map(|n| n.id().to_string())
+            .collect();
+        for id in existing_labels {
+            self.document.remove_node(&id);
+        }
+
+        let candidate_ids: Vec<String> = if !requested_ids.is_empty() {
+            requested_ids.to_vec()
+        } else {
+            self.document
+                .nodes
+                .iter()
+                .filter(|n| board_ids.is_empty() || board_ids.iter().any(|id| id == n.id()))
+                .filter(|n| {
+                    matches!(
+                        n,
+                        SceneNode::Plot(_)
+                            | SceneNode::Mol3d(_)
+                            | SceneNode::Image(_)
+                            | SceneNode::Table(_)
+                            | SceneNode::Shape(_)
+                            | SceneNode::Membrane(_)
+                    )
+                })
+                .map(|n| n.id().to_string())
+                .collect()
+        };
+
+        let mut boxes: Vec<(String, RectMm)> = candidate_ids
+            .iter()
+            .filter_map(|id| {
+                self.document
+                    .find_node(id)
+                    .and_then(|n| n.bounding_box().map(|b| (id.clone(), b)))
+            })
+            .collect();
+        if boxes.is_empty() {
+            return false;
+        }
+
+        boxes.sort_by(|a, b| {
+            let row_a = (a.1.y / 22.0).floor() as i64;
+            let row_b = (b.1.y / 22.0).floor() as i64;
+            row_a
+                .cmp(&row_b)
+                .then_with(|| a.1.x.total_cmp(&b.1.x))
+        });
+
+        let size = font_size_pt.clamp(6.0, 24.0);
+        for (idx, (_, rect)) in boxes.into_iter().take(26).enumerate() {
+            let letter = ((if uppercase { b'A' } else { b'a' }) + idx as u8) as char;
+            let label_id = format!("panel_label_{}", letter.to_ascii_lowercase());
+            let x = (rect.x - 4.2).max(2.0);
+            let y = (rect.y - 4.0).max(2.0);
+            self.document.add_node(
+                artboard_id,
+                SceneNode::RichText(RichTextNode {
+                    id: label_id,
+                    position: PointMm::new(x, y),
+                    font_family: "Liberation Sans".to_string(),
+                    font_size_pt: size,
+                    line_height: 1.1,
+                    default_color: "#0F172A".to_string(),
+                    align: TextAlign::Left,
+                    max_width_mm: None,
+                    spans: vec![TextSpan::bold(letter.to_string())],
+                }),
+            );
         }
         true
     }

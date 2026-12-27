@@ -8,7 +8,8 @@ use serde_json::{Map, Number, Value};
 use crate::antibody::AntibodyNode;
 use crate::bilayer::{BilayerStyle, ExplodedLipid, MembraneNode, TransmembraneProtein};
 use crate::brushes::ParametricBrushNode;
-use crate::connector::ConnectorNode;
+use crate::connector::{ArrowheadKind, ConnectorNode};
+use crate::curve::BezierPath;
 use crate::mol3d::Mol3dNode;
 use crate::plot::PlotNode;
 use crate::poster::PosterGridLayout;
@@ -154,6 +155,77 @@ pub struct ExplodedBrushNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScaleBarSpec {
+    pub enabled: bool,
+    pub label: String,
+    pub bar_width_fraction: f64,
+    pub color: String,
+    pub show_backdrop: bool,
+}
+
+impl Default for ScaleBarSpec {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            label: "50 µm".to_string(),
+            bar_width_fraction: 0.24,
+            color: "#FFFFFF".to_string(),
+            show_backdrop: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ImageCrop {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+impl Default for ImageCrop {
+    fn default() -> Self {
+        Self {
+            left: 0.0,
+            right: 0.0,
+            top: 0.0,
+            bottom: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageNode {
+    pub id: String,
+    pub name: String,
+    pub data_uri: Arc<String>,
+    pub position: PointMm,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub rotation_rad: f64,
+    pub opacity: f64,
+    pub brightness: f64,
+    pub contrast: f64,
+    #[serde(default)]
+    pub crop: ImageCrop,
+    #[serde(default)]
+    pub scale_bar: Option<ScaleBarSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VectorPathNode {
+    pub id: String,
+    pub name: String,
+    pub path: BezierPath,
+    pub stroke_color: String,
+    pub stroke_width_mm: f64,
+    pub fill_color: Option<String>,
+    pub dashed: bool,
+    pub end_arrow: ArrowheadKind,
+    pub opacity: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "node_type", rename_all = "snake_case")]
 pub enum SceneNode {
     Membrane(MembraneNode),
@@ -162,6 +234,8 @@ pub enum SceneNode {
     Icon(IconNode),
     Mol3d(Mol3dNode),
     Plot(PlotNode),
+    Image(ImageNode),
+    VectorPath(VectorPathNode),
     Connector(ConnectorNode),
     Antibody(AntibodyNode),
     RichText(RichTextNode),
@@ -180,6 +254,8 @@ impl SceneNode {
             Self::Icon(n) => &n.id,
             Self::Mol3d(n) => &n.id,
             Self::Plot(n) => &n.id,
+            Self::Image(n) => &n.id,
+            Self::VectorPath(n) => &n.id,
             Self::Connector(n) => &n.id,
             Self::Antibody(n) => &n.id,
             Self::RichText(n) => &n.id,
@@ -206,6 +282,13 @@ impl SceneNode {
             )),
             Self::Mol3d(mol) => Some(mol.bounding_box()),
             Self::Plot(plot) => Some(plot.bounding_box()),
+            Self::Image(img) => Some(RectMm::new(
+                img.position.x,
+                img.position.y,
+                img.width_mm,
+                img.height_mm,
+            )),
+            Self::VectorPath(vp) => path_bounds(&vp.path.segments, vp.stroke_width_mm.max(1.2)),
             Self::Antibody(ab) => Some(ab.bounding_box()),
             Self::RichText(txt) => Some(txt.bounding_box()),
             Self::Table(tbl) => Some(tbl.bounding_box()),
@@ -235,6 +318,11 @@ impl SceneNode {
                 plot.position.x += dx;
                 plot.position.y += dy;
             }
+            Self::Image(img) => {
+                img.position.x += dx;
+                img.position.y += dy;
+            }
+            Self::VectorPath(vp) => translate_segments(&mut vp.path.segments, dx, dy),
             Self::Antibody(ab) => {
                 ab.position.x += dx;
                 ab.position.y += dy;
@@ -286,6 +374,7 @@ impl SceneNode {
             Self::Protein(p) => Some(p.rotation_rad),
             Self::Icon(icon) => Some(icon.rotation_rad),
             Self::Mol3d(mol) => Some(mol.rotation_rad),
+            Self::Image(img) => Some(img.rotation_rad),
             Self::Antibody(ab) => Some(ab.rotation_rad),
             Self::Shape(shape) => Some(shape.rotation_rad),
             _ => None,
@@ -304,6 +393,10 @@ impl SceneNode {
             }
             Self::Mol3d(mol) => {
                 mol.rotation_rad = rotation_rad;
+                true
+            }
+            Self::Image(img) => {
+                img.rotation_rad = rotation_rad;
                 true
             }
             Self::Antibody(ab) => {
@@ -340,6 +433,11 @@ impl SceneNode {
             Self::Plot(plot) => {
                 plot.style.width_mm = w.max(36.0);
                 plot.style.height_mm = h.max(28.0);
+                true
+            }
+            Self::Image(img) => {
+                img.width_mm = w.max(10.0);
+                img.height_mm = h.max(10.0);
                 true
             }
             Self::Shape(shape) => {
@@ -387,6 +485,8 @@ impl SceneNode {
             Self::Icon(n) => n.id = new_id,
             Self::Mol3d(n) => n.id = new_id,
             Self::Plot(n) => n.id = new_id,
+            Self::Image(n) => n.id = new_id,
+            Self::VectorPath(n) => n.id = new_id,
             Self::Connector(n) => n.id = new_id,
             Self::Antibody(n) => n.id = new_id,
             Self::RichText(n) => n.id = new_id,

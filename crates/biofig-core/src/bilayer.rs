@@ -972,3 +972,38 @@ pub fn move_protein_with_snap_in_doc(
         false
     }
 }
+
+pub fn move_path_control_point_in_doc(
+    doc: &mut BiofigDocument,
+    node_id: &str,
+    segment_index: usize,
+    point_index: usize,
+    next: PointMm,
+) -> bool {
+    let mut dummy = MembraneNode {
+        id: String::new(),
+        path: BezierPath {
+            segments: Vec::new(),
+            closed: false,
+        },
+        style: BilayerStyle::default(),
+    };
+    match doc.find_node_mut(node_id) {
+        Some(SceneNode::Membrane(_)) => {
+            move_membrane_control_point_in_doc(doc, node_id, segment_index, point_index, next)
+        }
+        Some(SceneNode::VectorPath(vp)) => {
+            std::mem::swap(&mut dummy.path, &mut vp.path);
+            let ok = move_membrane_control_point(&mut dummy, segment_index, point_index, next);
+            std::mem::swap(&mut dummy.path, &mut vp.path);
+            ok
+        }
+        Some(SceneNode::CurvedText(ct)) => {
+            std::mem::swap(&mut dummy.path, &mut ct.path);
+            let ok = move_membrane_control_point(&mut dummy, segment_index, point_index, next);
+            std::mem::swap(&mut dummy.path, &mut ct.path);
+            ok
+        }
+        _ => false,
+    }
+}

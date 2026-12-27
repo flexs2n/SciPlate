@@ -2,10 +2,10 @@ use std::fmt::Write;
 
 use crate::{
     AntibodyNode, ArrowheadKind, BasicShapeKind, BiofigDocument, BrushGeometry, ConnectorNode,
-    CurvedTextNode, ExplodedLipid, IconNode, Leaflet, MM_PER_PT, MembraneNode, Mol3dNode,
-    ParametricBrushNode, PlotNode, PointMm, ProteinKind, RectMm, RichTextNode, SceneNode,
-    ScriptPosition, ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm,
-    apply_subicon_overrides, build_even_odd_clip_path_d, generate_bilayer,
+    CurvedTextNode, ExplodedLipid, IconNode, ImageNode, Leaflet, MM_PER_PT, MembraneNode,
+    Mol3dNode, ParametricBrushNode, PlotNode, PointMm, ProteinKind, RectMm, RichTextNode,
+    SceneNode, ScriptPosition, ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm,
+    VectorPathNode, apply_subicon_overrides, build_even_odd_clip_path_d, generate_bilayer,
     generate_brush_geometry, poster_header_rect, route_connector,
 };
 
@@ -96,6 +96,8 @@ pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -
             SceneNode::Icon(icon) => emit_icon(&mut defs, &mut body, icon, doc),
             SceneNode::Mol3d(mol) => emit_mol3d(&mut body, mol),
             SceneNode::Plot(plot) => emit_plot(&mut body, plot),
+            SceneNode::Image(img) => emit_image(&mut defs, &mut body, img),
+            SceneNode::VectorPath(vp) => emit_vector_path(&mut body, vp),
             SceneNode::Protein(p) => emit_protein(&mut body, p),
             SceneNode::Antibody(ab) => emit_antibody(&mut body, ab),
             SceneNode::Connector(conn) => emit_connector(&mut body, conn, doc),
@@ -886,6 +888,169 @@ fn emit_table(out: &mut String, table: &TableNode) {
             escape_xml(&table.text_color),
             escape_xml(&cell.text)
         );
+    }
+    out.push_str("</g>");
+}
+
+fn emit_image(defs: &mut String, out: &mut String, img: &ImageNode) {
+    let cx = img.position.x + img.width_mm * 0.5;
+    let cy = img.position.y + img.height_mm * 0.5;
+    let deg = img.rotation_rad.to_degrees();
+    let clip_id = format!("clip_img_{}", img.id);
+
+    let _ = write!(
+        defs,
+        "<clipPath id=\"{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/></clipPath>",
+        escape_xml(&clip_id),
+        fmt(img.position.x),
+        fmt(img.position.y),
+        fmt(img.width_mm),
+        fmt(img.height_mm)
+    );
+
+    let filter_attr = if (img.brightness - 1.0).abs() > 0.01 || (img.contrast - 1.0).abs() > 0.01 {
+        let fid = format!("flt_img_{}", img.id);
+        let slope = (img.brightness * img.contrast).clamp(0.1, 4.0);
+        let intercept = 0.5 * (1.0 - img.contrast);
+        let _ = write!(
+            defs,
+            "<filter id=\"{}\"><feComponentTransfer><feFuncR type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncG type=\"linear\" slope=\"{}\" intercept=\"{}\"/><feFuncB type=\"linear\" slope=\"{}\" intercept=\"{}\"/></feComponentTransfer></filter>",
+            escape_xml(&fid),
+            fmt(slope),
+            fmt(intercept),
+            fmt(slope),
+            fmt(intercept),
+            fmt(slope),
+            fmt(intercept)
+        );
+        format!(" filter=\"url(#{})\"", escape_xml(&fid))
+    } else {
+        String::new()
+    };
+
+    let cl = img.crop.left.clamp(0.0, 0.45);
+    let cr = img.crop.right.clamp(0.0, 0.45);
+    let ct = img.crop.top.clamp(0.0, 0.45);
+    let cb = img.crop.bottom.clamp(0.0, 0.45);
+    let vis_w = (1.0 - cl - cr).max(0.1);
+    let vis_h = (1.0 - ct - cb).max(0.1);
+    let full_w = img.width_mm / vis_w;
+    let full_h = img.height_mm / vis_h;
+    let img_x = img.position.x - cl * full_w;
+    let img_y = img.position.y - ct * full_h;
+
+    let _ = write!(
+        out,
+        "<g id=\"{}\" opacity=\"{}\" transform=\"rotate({} {} {})\">",
+        escape_xml(&img.id),
+        fmt(img.opacity),
+        fmt(deg),
+        fmt(cx),
+        fmt(cy)
+    );
+    let _ = write!(
+        out,
+        "<g clip-path=\"url(#{})\"{}><image href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/></g>",
+        escape_xml(&clip_id),
+        filter_attr,
+        escape_xml(&img.data_uri),
+        fmt(img_x),
+        fmt(img_y),
+        fmt(full_w),
+        fmt(full_h)
+    );
+
+    if let Some(sb) = &img.scale_bar
+        && sb.enabled
+    {
+        let bar_w = (img.width_mm * sb.bar_width_fraction.clamp(0.06, 0.6)).max(4.0);
+        let bar_h = (img.height_mm * 0.025).clamp(0.7, 1.8);
+        let pad = (img.width_mm * 0.05).clamp(1.8, 4.0);
+        let bx = img.position.x + img.width_mm - pad - bar_w;
+        let by = img.position.y + img.height_mm - pad - bar_h;
+        let font_mm = (img.height_mm * 0.07).clamp(2.0, 3.6);
+        if sb.show_backdrop {
+            let _ = write!(
+                out,
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"0.8\" fill=\"#0F172A\" fill-opacity=\"0.62\"/>",
+                fmt(bx - 1.4),
+                fmt(by - font_mm - 1.6),
+                fmt(bar_w + 2.8),
+                fmt(bar_h + font_mm + 2.8)
+            );
+        }
+        let _ = write!(
+            out,
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>",
+            fmt(bx),
+            fmt(by),
+            fmt(bar_w),
+            fmt(bar_h),
+            escape_xml(&sb.color)
+        );
+        let _ = write!(
+            out,
+            "<text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"Liberation Sans, sans-serif\" font-size=\"{}\" font-weight=\"700\" fill=\"{}\">{}</text>",
+            fmt(bx + bar_w * 0.5),
+            fmt(by - 0.9),
+            fmt(font_mm),
+            escape_xml(&sb.color),
+            escape_xml(&sb.label)
+        );
+    }
+    out.push_str("</g>");
+}
+
+fn emit_vector_path(out: &mut String, vp: &VectorPathNode) {
+    if vp.path.segments.is_empty() {
+        return;
+    }
+    let mut d = String::new();
+    let first = &vp.path.segments[0];
+    let _ = write!(d, "M{} {}", fmt(first.p0.x), fmt(first.p0.y));
+    for seg in &vp.path.segments {
+        let _ = write!(
+            d,
+            "C{} {} {} {} {} {}",
+            fmt(seg.p1.x),
+            fmt(seg.p1.y),
+            fmt(seg.p2.x),
+            fmt(seg.p2.y),
+            fmt(seg.p3.x),
+            fmt(seg.p3.y)
+        );
+    }
+    if vp.path.closed {
+        d.push('Z');
+    }
+    let fill = vp.fill_color.as_deref().unwrap_or("none");
+    let dash = if vp.dashed {
+        " stroke-dasharray=\"2.2 1.4\""
+    } else {
+        ""
+    };
+    let _ = write!(
+        out,
+        "<g id=\"{}\" opacity=\"{}\"><path d=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{}/>",
+        escape_xml(&vp.id),
+        fmt(vp.opacity),
+        d,
+        escape_xml(fill),
+        escape_xml(&vp.stroke_color),
+        fmt(vp.stroke_width_mm),
+        dash
+    );
+    if !vp.path.closed
+        && vp.end_arrow != ArrowheadKind::None
+        && let Some(last) = vp.path.segments.last()
+    {
+        let dir = Vec2Mm::new(last.p3.x - last.p2.x, last.p3.y - last.p2.y).normalized();
+        let dir = if dir.length() < 1e-6 {
+            Vec2Mm::new(last.p3.x - last.p0.x, last.p3.y - last.p0.y).normalized()
+        } else {
+            dir
+        };
+        emit_arrowhead(out, last.p3, dir, vp.end_arrow, &vp.stroke_color);
     }
     out.push_str("</g>");
 }

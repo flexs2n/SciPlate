@@ -21,7 +21,8 @@ pub use bilayer::{
     BilayerGeometry, BilayerStyle, ExclusionInterval, ExplodedLipid, Leaflet, LipidInstance,
     MembraneNode, MembraneRenderPack, ProteinKind, SceneRenderPack, SceneState, SnapConfig,
     TransmembraneProtein, generate_bilayer, merge_exclusion_intervals, move_membrane_control_point,
-    move_membrane_control_point_in_doc, move_protein_with_snap_in_doc,
+    move_membrane_control_point_in_doc, move_path_control_point_in_doc,
+    move_protein_with_snap_in_doc,
 };
 pub use brushes::{
     BeadElement, BrushGeometry, BrushKind, CellTile, HelixRung, ParametricBrushNode,
@@ -49,8 +50,8 @@ pub use preflight::{
 };
 pub use schema::{
     Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
-    DocumentMode, EmbeddedAsset, ExplodedBrushNode, LicensePolicy, NodeGroup, SCHEMA_VERSION,
-    SceneNode, ShapeNode,
+    DocumentMode, EmbeddedAsset, ExplodedBrushNode, ImageCrop, ImageNode, LicensePolicy, NodeGroup,
+    SCHEMA_VERSION, ScaleBarSpec, SceneNode, ShapeNode, VectorPathNode,
 };
 pub use slides::{
     SlideAspectRatio, SlideMasterConfig, build_conference_poster_document,
@@ -725,5 +726,77 @@ mod tests {
             node_ids: vec!["kinase_label".to_string()],
         }));
         assert!(session.document.groups.is_empty());
+    }
+
+    #[test]
+    fn renders_image_scale_bar_vector_path_and_auto_panel_labels() {
+        use std::sync::Arc;
+
+        let mut doc = BiofigDocument::new("Microscopy Panel", JournalPreset::NatureDoubleCol);
+        doc.add_node(
+            "board_1",
+            SceneNode::Image(ImageNode {
+                id: "micrograph_1".to_string(),
+                name: "GFP Confocal".to_string(),
+                data_uri: Arc::new("data:image/png;base64,AAAA".to_string()),
+                position: PointMm::new(14.0, 18.0),
+                width_mm: 52.0,
+                height_mm: 38.0,
+                rotation_rad: 0.0,
+                opacity: 1.0,
+                brightness: 1.15,
+                contrast: 1.1,
+                crop: ImageCrop {
+                    left: 0.05,
+                    right: 0.05,
+                    top: 0.0,
+                    bottom: 0.0,
+                },
+                scale_bar: Some(ScaleBarSpec {
+                    enabled: true,
+                    label: "25 µm".to_string(),
+                    bar_width_fraction: 0.25,
+                    color: "#FFFFFF".to_string(),
+                    show_backdrop: true,
+                }),
+            }),
+        );
+        doc.add_node(
+            "board_1",
+            SceneNode::VectorPath(VectorPathNode {
+                id: "pen_arrow_1".to_string(),
+                name: "Callout Curve".to_string(),
+                path: BezierPath {
+                    segments: vec![CubicSegment::new(
+                        PointMm::new(72.0, 36.0),
+                        PointMm::new(86.0, 22.0),
+                        PointMm::new(102.0, 48.0),
+                        PointMm::new(118.0, 34.0),
+                    )],
+                    closed: false,
+                },
+                stroke_color: "#1D3557".to_string(),
+                stroke_width_mm: 0.55,
+                fill_color: None,
+                dashed: false,
+                end_arrow: ArrowheadKind::ActivationArrow,
+                opacity: 1.0,
+            }),
+        );
+
+        let mut session = EditorSession::new(doc);
+        assert!(session.execute(EditorCommand::AutoLabelPanels {
+            artboard_id: "board_1".to_string(),
+            node_ids: Vec::new(),
+            font_size_pt: 11.0,
+            uppercase: true,
+        }));
+        assert!(session.document.find_node("panel_label_a").is_some());
+
+        let svg = render_document_to_svg(&session.document, None);
+        assert!(svg.contains("<image href=\"data:image/png;base64,AAAA\""));
+        assert!(svg.contains("25 µm"));
+        assert!(svg.contains("id=\"pen_arrow_1\""));
+        assert!(run_preflight(&session.document).passed);
     }
 }

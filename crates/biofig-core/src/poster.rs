@@ -263,6 +263,19 @@ fn remap_node_between_rects(
             }
             ct.font_size_pt = (ct.font_size_pt * scale).max(min_font_pt);
         }
+        SceneNode::Image(img) => {
+            img.position = map_point(img.position);
+            img.width_mm *= scale;
+            img.height_mm *= scale;
+        }
+        SceneNode::VectorPath(vp) => {
+            for seg in &mut vp.path.segments {
+                seg.p0 = map_point(seg.p0);
+                seg.p1 = map_point(seg.p1);
+                seg.p2 = map_point(seg.p2);
+                seg.p3 = map_point(seg.p3);
+            }
+        }
         SceneNode::Connector(_) | SceneNode::ExplodedBrush(_) => {}
     }
 }

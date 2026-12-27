@@ -138,6 +138,8 @@ fn render_artwork_overlay(
                 node,
                 SceneNode::Membrane(_)
                     | SceneNode::ParametricBrush(_)
+                    | SceneNode::Image(_)
+                    | SceneNode::VectorPath(_)
                     | SceneNode::ExplodedBrush(_)
                     | SceneNode::Protein(_)
                     | SceneNode::Icon(_)
