@@ -4,11 +4,18 @@ use std::fmt::Write;
 use usvg::tiny_skia_path::{PathSegment, Transform};
 
 use crate::palette::{JournalPalette, RgbColor, remap_gradient_stops, remap_solid_color};
-use crate::stroke::{StrokePolicy, average_transform_scale, normalize_stroke_width};
+use crate::stroke::{
+    StrokePolicy, average_transform_scale, normalize_stroke_width, optical_contour_width,
+    optical_extent,
+};
+use crate::style_harmonizer::{
+    StyleMode, line_art_tint_color, optical_contour_color, synthesize_25d_stops,
+};
 
 pub struct EmitContext {
     pub palette: JournalPalette,
     pub stroke_policy: StrokePolicy,
+    pub style_mode: StyleMode,
     pub viewbox_width: f32,
     pub viewbox_height: f32,
     pub defs: String,
@@ -16,6 +23,7 @@ pub struct EmitContext {
     pub gradient_counter: usize,
     pub paths_emitted: usize,
     pub gradients_remapped: usize,
+    pub gradients_synthesized: usize,
     pub filters_stripped: usize,
     pub raster_images_flagged: usize,
     pub named_groups: BTreeSet<String>,
@@ -26,12 +34,14 @@ impl EmitContext {
     pub fn new(
         palette: JournalPalette,
         stroke_policy: StrokePolicy,
+        style_mode: StyleMode,
         viewbox_width: f32,
         viewbox_height: f32,
     ) -> Self {
         Self {
             palette,
             stroke_policy,
+            style_mode,
             viewbox_width,
             viewbox_height,
             defs: String::new(),
@@ -39,6 +49,7 @@ impl EmitContext {
             gradient_counter: 0,
             paths_emitted: 0,
             gradients_remapped: 0,
+            gradients_synthesized: 0,
             filters_stripped: 0,
             raster_images_flagged: 0,
             named_groups: BTreeSet::new(),
@@ -114,9 +125,16 @@ impl EmitContext {
             return;
         }
 
+        let path_bounds = transformed.bounds();
+        let vb_area = (self.viewbox_width * self.viewbox_height).max(1.0);
+        let area_fraction = (path_bounds.width() * path_bounds.height()) / vb_area;
+
+        let mut solid_fill_rgb: Option<RgbColor> = None;
         let (fill_attr, fill_opacity, fill_rule, fill_role) = match path.fill() {
             Some(fill) => {
-                let (paint_str, role) = self.emit_paint(fill.paint(), path.abs_transform());
+                let (paint_str, role, solid_rgb) =
+                    self.emit_fill_paint(fill.paint(), path.abs_transform(), area_fraction);
+                solid_fill_rgb = solid_rgb;
                 let opacity = fill.opacity().get() * inherited_opacity;
                 let rule = match fill.rule() {
                     usvg::FillRule::NonZero => None,
@@ -129,13 +147,13 @@ impl EmitContext {
 
         let mut primary_role = fill_role.unwrap_or("neutral");
 
-        let stroke_attrs = path.stroke().map(|stroke| {
+        let mut stroke_attrs = path.stroke().map(|stroke| {
             let (paint_str, role) = self.emit_paint(stroke.paint(), path.abs_transform());
             if fill_role.is_none() || primary_role == "neutral" {
                 primary_role = role;
             }
             let scale = average_transform_scale(path.abs_transform());
-            let extent = self.viewbox_width.max(self.viewbox_height);
+            let extent = optical_extent(self.viewbox_width, self.viewbox_height);
             let width =
                 normalize_stroke_width(stroke.width().get(), scale, extent, &self.stroke_policy);
             let opacity = stroke.opacity().get() * inherited_opacity;
@@ -148,6 +166,34 @@ impl EmitContext {
             });
             (paint_str, width, opacity, dash)
         });
+
+        if stroke_attrs.is_none()
+            && let Some(base_rgb) = solid_fill_rgb
+        {
+            match self.style_mode {
+                StyleMode::BioRender25D if area_fraction >= 0.04 => {
+                    let contour = optical_contour_color(base_rgb).to_hex();
+                    let width = optical_contour_width(
+                        self.viewbox_width,
+                        self.viewbox_height,
+                        false,
+                        &self.stroke_policy,
+                    );
+                    stroke_attrs = Some((contour, width, fill_opacity, None));
+                }
+                StyleMode::LineArt if area_fraction >= 0.01 => {
+                    let contour = optical_contour_color(base_rgb).to_hex();
+                    let width = optical_contour_width(
+                        self.viewbox_width,
+                        self.viewbox_height,
+                        true,
+                        &self.stroke_policy,
+                    );
+                    stroke_attrs = Some((contour, width, fill_opacity, None));
+                }
+                _ => {}
+            }
+        }
 
         self.color_roles.insert(primary_role.to_string());
         self.paths_emitted += 1;
@@ -178,6 +224,44 @@ impl EmitContext {
             }
         }
         self.body.push_str("/>");
+    }
+
+    fn emit_fill_paint(
+        &mut self,
+        paint: &usvg::Paint,
+        abs_transform: Transform,
+        area_fraction: f32,
+    ) -> (String, &'static str, Option<RgbColor>) {
+        if let usvg::Paint::Color(color) = paint {
+            let mapped = remap_solid_color(RgbColor::from_usvg(*color), self.palette);
+            if mapped.role != "neutral" {
+                match self.style_mode {
+                    StyleMode::BioRender25D if area_fraction >= 0.02 => {
+                        let [hi, mid, lo] = synthesize_25d_stops(mapped.rgb);
+                        let id = self.next_gradient_id();
+                        let _ = write!(
+                            self.defs,
+                            "<linearGradient id=\"{}\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\">",
+                            id
+                        );
+                        write_stop(&mut self.defs, 0.0, hi, 1.0);
+                        write_stop(&mut self.defs, 0.55, mid, 1.0);
+                        write_stop(&mut self.defs, 1.0, lo, 1.0);
+                        self.defs.push_str("</linearGradient>");
+                        self.gradients_synthesized += 1;
+                        return (format!("url(#{})", id), mapped.role, Some(mapped.rgb));
+                    }
+                    StyleMode::LineArt => {
+                        let tint = line_art_tint_color(mapped.rgb).to_hex();
+                        return (tint, mapped.role, Some(mapped.rgb));
+                    }
+                    _ => {}
+                }
+            }
+            return (mapped.rgb.to_hex(), mapped.role, Some(mapped.rgb));
+        }
+        let (p, role) = self.emit_paint(paint, abs_transform);
+        (p, role, None)
     }
 
     fn emit_paint(&mut self, paint: &usvg::Paint, abs_transform: Transform) -> (String, &'static str) {

@@ -275,6 +275,7 @@ impl McpServer {
                 palette,
                 stroke_policy: StrokePolicy::default(),
                 source_spdx: Some(record.spdx.clone()),
+                ..NormalizeOptions::default()
             },
         )
         .map_err(|e| e.to_string())?;

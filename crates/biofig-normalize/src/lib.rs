@@ -1,13 +1,15 @@
 pub mod error;
 pub mod palette;
 pub mod stroke;
+pub mod style_harmonizer;
 mod svg_emit;
 
 use serde::{Deserialize, Serialize};
 
 pub use error::NormalizeError;
 pub use palette::{JournalPalette, MappedColor, RgbColor, remap_solid_color};
-pub use stroke::StrokePolicy;
+pub use stroke::{StrokePolicy, optical_contour_width, optical_extent};
+pub use style_harmonizer::{QualityMetrics, StyleMode, compute_quality_score};
 
 use svg_emit::EmitContext;
 
@@ -18,6 +20,8 @@ pub struct NormalizeOptions {
     pub palette: JournalPalette,
     pub stroke_policy: StrokePolicy,
     pub source_spdx: Option<String>,
+    #[serde(default)]
+    pub style_mode: StyleMode,
 }
 
 impl Default for NormalizeOptions {
@@ -26,6 +30,7 @@ impl Default for NormalizeOptions {
             palette: JournalPalette::Nature,
             stroke_policy: StrokePolicy::default(),
             source_spdx: None,
+            style_mode: StyleMode::BioRender25D,
         }
     }
 }
@@ -33,15 +38,18 @@ impl Default for NormalizeOptions {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NormalizeReport {
     pub palette: JournalPalette,
+    pub style_mode: StyleMode,
     pub viewbox_width: f32,
     pub viewbox_height: f32,
     pub paths_emitted: usize,
     pub gradients_remapped: usize,
+    pub gradients_synthesized: usize,
     pub filters_stripped: usize,
     pub raster_images_flagged: usize,
     pub named_groups: Vec<String>,
     pub color_roles: Vec<String>,
     pub requires_adapted_attribution: bool,
+    pub quality_score: f32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +70,7 @@ pub fn normalize_svg(
     let mut ctx = EmitContext::new(
         options.palette,
         options.stroke_policy,
+        options.style_mode,
         size.width(),
         size.height(),
     );
@@ -73,17 +82,32 @@ pub fn normalize_svg(
         .map(|spdx| spdx.to_ascii_uppercase().starts_with("CC-BY"))
         .unwrap_or(false);
 
+    let named_groups: Vec<String> = ctx.named_groups.into_iter().collect();
+    let color_roles: Vec<String> = ctx.color_roles.into_iter().collect();
+    let quality_score = compute_quality_score(&QualityMetrics {
+        viewbox_width: size.width(),
+        viewbox_height: size.height(),
+        paths_emitted: ctx.paths_emitted,
+        gradients_total: ctx.gradients_remapped + ctx.gradients_synthesized,
+        named_groups: named_groups.len(),
+        color_roles: color_roles.len(),
+        raster_images_flagged: ctx.raster_images_flagged,
+    });
+
     let report = NormalizeReport {
         palette: options.palette,
+        style_mode: options.style_mode,
         viewbox_width: size.width(),
         viewbox_height: size.height(),
         paths_emitted: ctx.paths_emitted,
         gradients_remapped: ctx.gradients_remapped,
+        gradients_synthesized: ctx.gradients_synthesized,
         filters_stripped: ctx.filters_stripped,
         raster_images_flagged: ctx.raster_images_flagged,
-        named_groups: ctx.named_groups.into_iter().collect(),
-        color_roles: ctx.color_roles.into_iter().collect(),
+        named_groups,
+        color_roles,
         requires_adapted_attribution,
+        quality_score,
     };
 
     Ok(NormalizedSvg { svg, report })
@@ -125,6 +149,7 @@ mod tests {
             palette: JournalPalette::OkabeIto,
             stroke_policy: StrokePolicy::default(),
             source_spdx: Some("CC-BY-4.0".to_string()),
+            style_mode: StyleMode::BioRender25D,
         };
 
         let result = normalize_svg(input, &options).expect("valid svg");
@@ -135,6 +160,39 @@ mod tests {
         assert!(result.svg.contains("stop-color=\"#ffffff\""));
         assert!(result.svg.contains("stroke-linecap=\"round\""));
         assert!(result.svg.contains("data-color-role="));
+    }
+
+    #[test]
+    fn synthesizes_25d_shading_and_optical_contours_on_flat_shapes() {
+        let flat_small = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" fill="#2a9d8f"/>
+        </svg>"##;
+        let flat_large = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+            <circle cx="120" cy="120" r="90" fill="#2a9d8f"/>
+        </svg>"##;
+
+        let res_25d = normalize_svg(flat_small, &NormalizeOptions::default()).expect("25d");
+        assert_eq!(res_25d.report.gradients_synthesized, 1);
+        assert!(res_25d.svg.contains("<linearGradient"));
+        assert!(res_25d.svg.contains("stroke-width="));
+        assert!(res_25d.report.quality_score >= 60.0);
+
+        let res_large = normalize_svg(flat_large, &NormalizeOptions::default()).expect("large");
+        let w_small = optical_contour_width(24.0, 24.0, true, &StrokePolicy::default());
+        let w_large = optical_contour_width(240.0, 240.0, true, &StrokePolicy::default());
+        assert!((w_large / w_small - 10.0).abs() < 0.01);
+        assert_eq!(res_large.report.gradients_synthesized, 1);
+
+        let res_flat = normalize_svg(
+            flat_small,
+            &NormalizeOptions {
+                style_mode: StyleMode::CleanFlat,
+                ..NormalizeOptions::default()
+            },
+        )
+        .expect("flat");
+        assert_eq!(res_flat.report.gradients_synthesized, 0);
+        assert!(!res_flat.svg.contains("<linearGradient"));
     }
 
     #[test]

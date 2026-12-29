@@ -88,6 +88,7 @@ pub fn restyle_document(
             palette,
             stroke_policy,
             source_spdx: asset.spdx.clone(),
+            ..NormalizeOptions::default()
         };
         let normalized = normalize_svg(&asset.svg_inline, &options)?;
         asset.svg_inline = normalized.svg;

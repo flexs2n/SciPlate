@@ -19,6 +19,28 @@ impl Default for StrokePolicy {
     }
 }
 
+pub fn optical_extent(viewbox_width: f32, viewbox_height: f32) -> f32 {
+    ((viewbox_width * viewbox_width + viewbox_height * viewbox_height) * 0.5)
+        .sqrt()
+        .max(1.0)
+}
+
+pub fn optical_contour_width(
+    viewbox_width: f32,
+    viewbox_height: f32,
+    use_primary: bool,
+    policy: &StrokePolicy,
+) -> f32 {
+    let extent = optical_extent(viewbox_width, viewbox_height);
+    let mm_per_unit = policy.nominal_width_mm / extent;
+    let target_mm = if use_primary {
+        policy.primary_mm
+    } else {
+        policy.detail_mm
+    };
+    target_mm / mm_per_unit
+}
+
 pub fn normalize_stroke_width(
     raw_width: f32,
     transform_scale: f32,

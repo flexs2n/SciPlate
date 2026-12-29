@@ -1,5 +1,6 @@
 pub mod antibody;
 pub mod bilayer;
+pub mod bio_ontology;
 pub mod brushes;
 pub mod command;
 pub mod connector;
@@ -24,6 +25,7 @@ pub use bilayer::{
     move_membrane_control_point_in_doc, move_path_control_point_in_doc,
     move_protein_with_snap_in_doc,
 };
+pub use bio_ontology::{derive_icon_aliases, expand_search_terms, suggest_matching_templates};
 pub use brushes::{
     BeadElement, BrushGeometry, BrushKind, CellTile, HelixRung, ParametricBrushNode,
     ParametricBrushStyle, generate_brush_geometry,

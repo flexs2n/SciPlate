@@ -79,6 +79,67 @@ mod tests {
     }
 
     #[test]
+    fn searches_by_biological_ontology_synonyms_and_quality_rank() {
+        let registry = IconRegistry::open_in_memory().expect("in-memory sqlite");
+        registry
+            .upsert_icon(&IconRecord {
+                id: "mito_low".to_string(),
+                name: "Mitochondrion".to_string(),
+                category: "Organelles".to_string(),
+                author: "Lab".to_string(),
+                source: "Test".to_string(),
+                spdx: "CC0-1.0".to_string(),
+                url: None,
+                sha256: "h1".to_string(),
+                svg_inline: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_string(),
+                aliases: String::new(),
+                quality_score: 40.0,
+            })
+            .expect("upsert low");
+        registry
+            .upsert_icon(&IconRecord {
+                id: "mito_high".to_string(),
+                name: "Mitochondrion Cristae".to_string(),
+                category: "Organelles".to_string(),
+                author: "Lab".to_string(),
+                source: "Test".to_string(),
+                spdx: "CC0-1.0".to_string(),
+                url: None,
+                sha256: "h2".to_string(),
+                svg_inline: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_string(),
+                aliases: String::new(),
+                quality_score: 92.0,
+            })
+            .expect("upsert high");
+        registry
+            .upsert_icon(&IconRecord {
+                id: "tcell_1".to_string(),
+                name: "Exhausted T Cell".to_string(),
+                category: "Immunology".to_string(),
+                author: "Lab".to_string(),
+                source: "Test".to_string(),
+                spdx: "CC0-1.0".to_string(),
+                url: None,
+                sha256: "h3".to_string(),
+                svg_inline: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_string(),
+                aliases: String::new(),
+                quality_score: 85.0,
+            })
+            .expect("upsert tcell");
+
+        let oxphos_hits = registry
+            .search("OXPHOS", LicensePolicy::Cc0Only, 5)
+            .expect("oxphos ontology search");
+        assert_eq!(oxphos_hits.len(), 2);
+        assert_eq!(oxphos_hits[0].id, "mito_high");
+
+        let cd279_hits = registry
+            .search("CD279", LicensePolicy::Cc0Only, 5)
+            .expect("cd279 ontology search");
+        assert!(cd279_hits.iter().any(|r| r.id == "tcell_1"));
+    }
+
+    #[test]
     fn restyles_document_to_cell_single_col_and_brand_kit() {
         let doc = default_v1_showcase_document();
         let theme = BrandKitTheme {

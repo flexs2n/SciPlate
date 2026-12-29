@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 
-use biofig_core::LicensePolicy;
-use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
+use biofig_core::{LicensePolicy, derive_icon_aliases};
+use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, StyleMode, normalize_svg};
 use serde::{Deserialize, Serialize};
 
 use crate::error::IoError;
@@ -195,6 +195,7 @@ pub fn build_open_icon_pack(
                         palette,
                         stroke_policy: StrokePolicy::default(),
                         source_spdx: Some(cand.spdx.clone()),
+                        style_mode: StyleMode::BioRender25D,
                     };
                     match normalize_svg(&raw_svg, &options) {
                         Ok(normalized) => {
@@ -206,6 +207,8 @@ pub fn build_open_icon_pack(
                                 continue;
                             }
                             let sha256 = compute_sha256(normalized.svg.as_bytes());
+                            let aliases =
+                                derive_icon_aliases(&cand.name, &cand.category, &cand.source);
                             local_records.push(IconRecord {
                                 id: cand.id.clone(),
                                 name: cand.name.clone(),
@@ -216,6 +219,8 @@ pub fn build_open_icon_pack(
                                 url: cand.url.clone(),
                                 sha256,
                                 svg_inline: normalized.svg,
+                                aliases,
+                                quality_score: normalized.report.quality_score,
                             });
                         }
                         Err(_) => {
@@ -315,6 +320,13 @@ fn select_balanced_web_sample(records: &[IconRecord], limit: usize) -> Vec<IconR
                 .or_default()
                 .push(rec);
         }
+    }
+    for bucket in by_bucket.values_mut() {
+        bucket.sort_by(|a, b| {
+            b.quality_score
+                .total_cmp(&a.quality_score)
+                .then_with(|| a.name.cmp(&b.name))
+        });
     }
     let mut out = Vec::with_capacity(limit.min(records.len()));
     let mut round = 0usize;

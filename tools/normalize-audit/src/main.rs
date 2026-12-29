@@ -99,6 +99,7 @@ fn main() {
                 palette,
                 stroke_policy: StrokePolicy::default(),
                 source_spdx: Some(entry.spdx.clone()),
+                ..NormalizeOptions::default()
             };
             let normalized = normalize_svg(&raw_svg, &options).unwrap_or_else(|err| {
                 panic!(
