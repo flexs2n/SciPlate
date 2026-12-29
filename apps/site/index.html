@@ -1,0 +1,617 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SciPlate — Open-Source Scientific Illustration &amp; Biostatistics Studio</title>
+    <meta
+      name="description"
+      content="Local-first, open-source alternative to BioRender for bioinformatics researchers, PhD students, and labs. Parametric biological pathways, 3D PDB/AlphaFold baking, Prism-grade biostatistics, and Git-diffable .biofig files."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;1,6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand">
+          <svg viewBox="0 0 28 28" fill="none" class="brand-mark" aria-hidden="true">
+            <rect width="28" height="28" rx="7" fill="#1A73E8" />
+            <circle cx="14" cy="14" r="7.5" stroke="#FFFFFF" stroke-width="2.2" />
+            <circle cx="14" cy="14" r="3.1" fill="#5EEAD4" />
+            <circle cx="20.2" cy="7.8" r="2.1" fill="#FDE68A" />
+          </svg>
+          <span class="brand-name">SciPlate</span>
+          <span class="brand-version">v2.0</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary">
+          <a href="#comparison">vs. BioRender</a>
+          <a href="#reproducibility">Reproducibility</a>
+          <a href="#capabilities">Capabilities</a>
+          <a href="#architecture">Architecture</a>
+        </nav>
+
+        <div class="header-actions">
+          <a
+            href="https://github.com/flexs2n/SciPlate"
+            class="btn btn-ghost header-github"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub
+          </a>
+          <a href="./studio/" class="btn btn-primary" data-testid="nav-launch-studio">
+            Launch Web Studio
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="container hero-copy">
+          <div class="eyebrow">OPEN-SOURCE · RUST + WEBASSEMBLY · LOCAL-FIRST</div>
+          <h1>Publication-grade scientific figures, owned by your lab.</h1>
+          <p class="hero-lead">
+            SciPlate is an open-source, offline desktop and browser studio for biological pathways,
+            cel-shaded 3D PDB &amp; AlphaFold structures, and Prism-grade biostatistics. Every figure
+            lives as canonical, Git-diffable <code>.biofig</code> JSON that exports to Nature/Cell
+            specifications or runs headlessly in Snakemake and Nextflow.
+          </p>
+
+          <div class="hero-cta">
+            <a href="./studio/" class="btn btn-primary btn-lg" data-testid="hero-launch-studio">
+              Launch Web Studio
+              <span aria-hidden="true">→</span>
+            </a>
+            <a
+              href="https://github.com/flexs2n/SciPlate/releases"
+              class="btn btn-outline btn-lg"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download Desktop App
+            </a>
+            <a href="#comparison" class="btn btn-subtle btn-lg">
+              Compare with BioRender
+            </a>
+          </div>
+
+          <div class="spec-strip">
+            <span>SVG · Vector PDF · 600–1200 DPI LZW TIFF · Native .pptx</span>
+            <span class="spec-dot" aria-hidden="true">·</span>
+            <span>3,076+ Oklab Open Icons</span>
+            <span class="spec-dot" aria-hidden="true">·</span>
+            <span>Zero Cloud Lock-In · Zero Telemetry</span>
+          </div>
+        </div>
+
+        <div class="container showcase-wrap">
+          <div class="showcase-tabs" role="tablist" aria-label="SciPlate Studio views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              class="showcase-tab active"
+              data-src="./screenshots/studio-overview.png"
+              data-alt="SciPlate Studio overview showing GPCR signaling cascade, millimeter rulers, 3-column icon library, and 3D PDB inset"
+              data-caption="Illustration Studio — Parametric phospholipid bilayers, millimeter rulers, 3-column Oklab icon gallery, and embedded 3D PDB insets running at sub-millisecond WASM frame times."
+            >
+              Illustration Studio
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="showcase-tab"
+              data-src="./screenshots/templates-and-synapse.png"
+              data-alt="SciPlate 22 curated wet-lab templates and chemical synapse pathway"
+              data-caption="22 Curated Wet-Lab Templates — Immunology, CRISPR-Cas9, chemical synapse, tumor microenvironment, ELISA, and flow-cytometry gating workflows ready for immediate editing."
+            >
+              Wet-Lab Templates
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="showcase-tab"
+              data-src="./screenshots/mol3d-studio.png"
+              data-alt="SciPlate 3D Molecular Studio rendering a cel-shaded GPCR 4-helix bundle from PDB"
+              data-caption="3D Molecular Studio (biofig-mol3d) — Offline PDB, mmCIF (_struct_conf / _struct_sheet_range), and SDF parser with quaternion trackball, 1.4 Å probe SAS contours, and cached RCSB/AlphaFold fetch."
+            >
+              3D PDB &amp; AlphaFold
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="showcase-tab"
+              data-src="./screenshots/graphing-studio-4pl.png"
+              data-alt="SciPlate Scientific Graphing Studio fitting multi-series 4PL dose-response curves"
+              data-caption="Biostatistics &amp; 4PL Graphing (biofig-stats) — Direct CSV, XLSX, .pzfx, and Prism 10 .prism ingest with Grubbs/ROUT outliers, exact Gauss-Legendre Tukey HSD &amp; Dunnett, and multi-series 4PL fits."
+            >
+              Biostatistics &amp; 4PL
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="showcase-tab"
+              data-src="./screenshots/graphing-studio-km.png"
+              data-alt="SciPlate Kaplan-Meier survival curve with Mantel-Cox Log-Rank test"
+              data-caption="Kaplan-Meier Survival &amp; Omics Plots — Mantel-Cox Log-Rank survival analysis, Gaussian KDE Violin plots, and UPGMA agglomerative-clustered Z-score RNA-Seq heatmaps."
+            >
+              Survival &amp; Omics
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="showcase-tab"
+              data-src="./screenshots/poster-reflow.png"
+              data-alt="SciPlate A0 conference poster mode with landscape-to-portrait auto-reflow"
+              data-caption="Conference Posters &amp; Editable Slides — One-click A0 Landscape (3-column) to Portrait (2-column) auto-reflow and native OOXML .pptx export with speaker notes."
+            >
+              Poster Reflow
+            </button>
+          </div>
+
+          <figure class="studio-frame">
+            <div class="frame-chrome">
+              <span class="chrome-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="chrome-title">SciPlate v2.0 — Local Rust-WASM Studio</span>
+              <a href="./studio/" class="chrome-link">Open interactive studio →</a>
+            </div>
+            <img
+              id="showcase-img"
+              src="./screenshots/studio-overview.png"
+              alt="SciPlate Studio overview showing GPCR signaling cascade, millimeter rulers, 3-column icon library, and 3D PDB inset"
+              width="1440"
+              height="900"
+            />
+            <figcaption id="showcase-caption">
+              Illustration Studio — Parametric phospholipid bilayers, millimeter rulers, 3-column
+              Oklab icon gallery, and embedded 3D PDB insets running at sub-millisecond WASM frame
+              times.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="comparison" class="section section-tinted">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">TECHNICAL COMPARISON</div>
+            <h2>How SciPlate compares to BioRender</h2>
+            <p>
+              An honest engineering comparison for computational biologists, wet-lab PhDs, and
+              research groups — including where BioRender’s commercial icon catalog still leads
+              today.
+            </p>
+          </div>
+
+          <div class="table-scroll">
+            <table class="compare-table" data-testid="comparison-table">
+              <thead>
+                <tr>
+                  <th scope="col" class="col-dim">Dimension</th>
+                  <th scope="col" class="col-sciplate">SciPlate v2.0 (Open Source)</th>
+                  <th scope="col" class="col-biorender">BioRender (Commercial SaaS)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th>Pricing, Access &amp; Offline Use</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Open Source</span> Free forever. Runs 100% offline as a
+                    native desktop app (Windows / macOS / Linux) or client-side WebAssembly app.
+                  </td>
+                  <td>
+                    Recurring academic or industry subscription required for publication rights and
+                    high-resolution exports; browser &amp; cloud dependent.
+                  </td>
+                </tr>
+                <tr>
+                  <th>File Ownership &amp; Version Control</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Git-Diffable</span> Canonical, human-readable
+                    <code>.biofig</code> JSON (<code>MIT OR Apache-2.0</code> schema). Track figure
+                    revisions in Git PRs alongside analysis code.
+                  </td>
+                  <td>
+                    Proprietary cloud workspace state. Static exports (PNG/PDF/SVG) flatten smart
+                    biological objects; canceling breaks ongoing editability.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Reproducible Pipelines (CLI &amp; MCP)</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Scriptable</span> Headless <code>sciplate</code> CLI
+                    (<code>init</code>, <code>lint</code>, <code>restyle</code>, <code>export</code>,
+                    <code>reflow-poster</code>) + stdio JSON-RPC 2.0 MCP server for Snakemake,
+                    Nextflow, and CI.
+                  </td>
+                  <td>
+                    Manual GUI workflow only; no headless CLI for regenerating figures when upstream
+                    datasets or journal column widths change.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Biostatistics &amp; Scientific Graphing</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Prism-Class</span> Built-in CSV / XLSX /
+                    <code>.pzfx</code> / Prism 10 <code>.prism</code> parser; Grubbs &amp; ROUT
+                    outliers; Welch/paired t-test, Mann-Whitney, Wilcoxon, exact Gauss-Legendre
+                    Tukey HSD &amp; Dunnett, Two-Way ANOVA, multi-series 4PL &amp; Michaelis-Menten,
+                    Kaplan-Meier + Log-Rank, Violin KDE, and UPGMA Z-score Heatmaps.
+                  </td>
+                  <td>
+                    Graphing is gated as a separate paid tier; most labs still maintain a separate
+                    GraphPad Prism or R/ggplot2 pipeline and paste static plots.
+                  </td>
+                </tr>
+                <tr>
+                  <th>3D Structural Biology</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Built-In Rust</span> Offline <code>.pdb</code>, mmCIF
+                    (<code>_struct_conf</code> / <code>_struct_sheet_range</code>), and
+                    <code>.sdf</code> parser; 2-tone cel cartoon, 1.4 Å probe marching-squares SAS
+                    surface, and cached RCSB PDB &amp; AlphaFold DB v6 ID fetch.
+                  </td>
+                  <td>
+                    PDB integration restricted to paid tiers; deeper structural customization still
+                    requires exporting rasters from PyMOL or ChimeraX.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Journal Export &amp; Slide Decks</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Print-Exact</span> Millimeter-exact Nature/Cell/Science
+                    artboards, editable vector SVG &amp; PDF, 600–1200 DPI LZW TIFF, and hybrid
+                    native OOXML <code>.pptx</code> with editable text boxes, tables, and speaker
+                    notes.
+                  </td>
+                  <td>
+                    High-DPI TIFF/PDF exports and formal publication licenses require an active paid
+                    plan; PowerPoint exports rely on rasterized slides.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Microscopy &amp; Western Blot Finishing</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Native</span> Non-destructive crop, brightness/contrast,
+                    calibrated <code>µm</code>/<code>nm</code> scale bars, Gel/Blot lane labels
+                    &amp; kDa molecular-weight ladders, Zoom Loupes, and 2×2 Panel Grid layout.
+                  </td>
+                  <td>
+                    Basic image placement; scale bars, blot ladders, and multi-panel typography
+                    typically require manual alignment or Adobe Illustrator.
+                  </td>
+                </tr>
+                <tr>
+                  <th>IP &amp; License Governance</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">SPDX Firewall</span> Enforces <code>CC0_ONLY</code> or
+                    <code>CC_BY_SAFE</code>, quarantines unverified local SVGs, and auto-generates
+                    Plain, Markdown, and BibTeX attribution ledgers.
+                  </td>
+                  <td>
+                    Clean single-vendor IP license for BioRender-owned icons while subscribed;
+                    requires citing BioRender and maintaining publication license certificates.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Parametric Biological Primitives</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-pos">Live Kurbo</span> Cubic Bézier phospholipid bilayers
+                    with transmembrane lipid-parting &amp; scissors-cut, closed vesicles, DNA/RNA
+                    helices, blood vessels, epithelial layers, and click-by-click Pen paths.
+                  </td>
+                  <td>
+                    Mature interactive brushes and snap-to-membrane primitives across broad cell
+                    biology categories.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Static Icon Catalog Size</th>
+                  <td class="cell-sciplate">
+                    <span class="badge-neutral">Growing Open Pack</span> 3,076+ Oklab-normalized
+                    open icons (NIH BioArt, Bioicons, Servier, Health Icons, SciDraw) with SQLite
+                    FTS5 search + local SVG import.
+                  </td>
+                  <td>
+                    <span class="badge-lead">BioRender Advantage</span> ~50,000+ in-house
+                    medical-illustrator icons and ~5,000+ templates with uniform commercial art
+                    direction.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="tradeoff-grid">
+            <div class="tradeoff-card">
+              <h3>When SciPlate is the stronger fit</h3>
+              <ul>
+                <li>
+                  Your lab runs reproducible computational pipelines (Git, Snakemake, Nextflow) and
+                  wants figures rebuilt automatically when upstream tables change.
+                </li>
+                <li>
+                  You want publication-ready 4PL dose-response, Kaplan-Meier, Violin, or RNA-Seq
+                  heatmaps linked directly to source data without paying for both BioRender and
+                  GraphPad Prism.
+                </li>
+                <li>
+                  Unpublished manuscript data, clinical cohorts, or proprietary structures must stay
+                  100% local on air-gapped or institutional machines.
+                </li>
+                <li>
+                  You are a student, postdoc, or independent researcher who refuses to lose edit
+                  access to your thesis figures when a subscription expires.
+                </li>
+              </ul>
+            </div>
+            <div class="tradeoff-card">
+              <h3>When BioRender still leads today</h3>
+              <ul>
+                <li>
+                  You need a highly specific, hand-drawn anatomical, clinical, or niche model
+                  organism illustration immediately from a 50,000+ proprietary library without
+                  importing open SVGs.
+                </li>
+                <li>
+                  Your department already funds an institutional site license and prioritizes
+                  browser-based real-time commenting over local file ownership and CLI automation.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="reproducibility" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">REPRODUCIBLE BIOINFORMATICS</div>
+            <h2>Version-control figures like code. Rebuild them in CI.</h2>
+            <p>
+              Because <code>.biofig</code> is canonical sorted JSON backed by a deterministic Rust
+              layout kernel, you can lint journal constraints, restyle column widths across target
+              journals, and export 600 DPI plates straight from your pipeline.
+            </p>
+          </div>
+
+          <div class="code-grid">
+            <div class="code-panel">
+              <div class="code-panel-head">
+                <span class="code-label">sciplate CLI · Snakemake / Nextflow / CI</span>
+                <button type="button" class="copy-btn" data-copy-target="cli-snippet">Copy</button>
+              </div>
+              <pre id="cli-snippet"><code># Create a Nature double-column figure (183 mm)
+sciplate init --output figures/fig1.biofig \
+  --preset nature_double_col
+
+# Enforce SPDX license firewall, &gt;= 5 pt fonts &amp; CVD contrast in CI
+sciplate lint figures/fig1.biofig --strict
+
+# Retarget the same source figure for Cell single-column (85 mm)
+sciplate restyle figures/fig1.biofig \
+  --preset cell_single_col -o figures/fig1_cell.biofig
+
+# Export Vector SVG, Vector PDF, and 600 DPI LZW TIFF + BibTeX
+sciplate export figures/fig1.biofig \
+  --format svg,pdf,tiff --dpi 600 --out ./manuscript/
+
+# Launch offline stdio MCP server for automated figure pipelines
+sciplate mcp --fixtures fixtures/open-svgs</code></pre>
+            </div>
+
+            <div class="code-panel">
+              <div class="code-panel-head">
+                <span class="code-label">git diff figures/fig1.biofig</span>
+                <span class="code-meta">Reviewable Pull Request</span>
+              </div>
+              <pre class="diff-pre"><code><span class="diff-ctx">  "meta": {</span><span class="diff-del">-   "journal_preset": "nature_double_col",</span><span class="diff-add">+   "journal_preset": "cell_single_col",</span><span class="diff-ctx">    "license_policy": "CC_BY_SAFE",</span><span class="diff-ctx">    "palette_slug": "okabe_ito"</span><span class="diff-ctx">  },</span><span class="diff-ctx">  "datasets": {</span><span class="diff-ctx">    "gpcr_4pl": {</span><span class="diff-del">-     "ic50_mutant_nm": 24.10,</span><span class="diff-add">+     "ic50_mutant_nm": 22.62,</span><span class="diff-ctx">      "post_hoc": "tukey_hsd_exact_gauss_legendre",</span><span class="diff-ctx">      "outliers_excluded": ["rep3_100nM"]</span><span class="diff-ctx">    }</span><span class="diff-ctx">  }</span></code></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="capabilities" class="section section-tinted">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">ENGINE CAPABILITIES</div>
+            <h2>Four specialized scientific engines in one binary</h2>
+            <p>
+              Shared pure-Rust crates power the native Tauri desktop app, the zero-install WebAssembly
+              studio, and the headless CLI with bit-identical vector output.
+            </p>
+          </div>
+
+          <div class="cap-grid">
+            <article class="cap-card">
+              <div class="cap-top">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="cap-icon" aria-hidden="true">
+                  <path d="M3 14C5.5 11 8 11 10 13C12 15 14.5 15 17 12" />
+                  <circle cx="5" cy="7.5" r="1.6" />
+                  <circle cx="10" cy="6" r="1.6" />
+                  <circle cx="15" cy="7.5" r="1.6" />
+                </svg>
+                <span class="crate-tag">biofig-core</span>
+              </div>
+              <h3>Parametric Biological Vector Kernel</h3>
+              <p>
+                Millimeter-accurate artboards backed by <code>kurbo</code> cubic Béziers,
+                arc-length-indexed phospholipid bilayers with transmembrane lipid-parting and
+                scissors-cut, closed vesicles, DNA/RNA/vessel/cell brushes, magnetic alignment
+                guides, 2×2 panel grid layout, 8 pt typography unifier, and <code>Arc</code>
+                structural-sharing undo/redo.
+              </p>
+            </article>
+
+            <article class="cap-card">
+              <div class="cap-top">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="cap-icon" aria-hidden="true">
+                  <path d="M3.5 3.5V16.5H16.5" />
+                  <path d="M6 14C8.5 13.5 9.5 7.5 12 7C14 6.5 15 5.5 16 5" />
+                  <circle cx="7.5" cy="12.5" r="1" fill="currentColor" />
+                  <circle cx="11.5" cy="7.5" r="1" fill="currentColor" />
+                  <circle cx="15" cy="5.5" r="1" fill="currentColor" />
+                </svg>
+                <span class="crate-tag">biofig-stats</span>
+              </div>
+              <h3>Native Biostatistics &amp; Prism-Format Plotting</h3>
+              <p>
+                Parse CSV, TSV, XLSX, GraphPad <code>.pzfx</code>, and Prism 10 <code>.prism</code>
+                tables directly in Rust/WASM. Run Grubbs and ROUT outlier detection, Welch &amp;
+                paired t-tests, Mann-Whitney U, Wilcoxon signed-rank, exact Gauss-Legendre Tukey HSD
+                and Dunnett post-hocs, multi-series 4PL/Michaelis-Menten fits, Kaplan-Meier
+                Log-Rank, Gaussian KDE Violins, and UPGMA-clustered Z-score Heatmaps.
+              </p>
+            </article>
+
+            <article class="cap-card">
+              <div class="cap-top">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="cap-icon" aria-hidden="true">
+                  <path d="M10 2.8L16.2 6.3V13.7L10 17.2L3.8 13.7V6.3L10 2.8Z" />
+                  <path d="M10 10L16.2 6.3M10 10L3.8 6.3M10 10V17.2" />
+                </svg>
+                <span class="crate-tag">biofig-mol3d</span>
+              </div>
+              <h3>Offline 3D Molecular Vector Baking</h3>
+              <p>
+                Native PDB, mmCIF (with true <code>_struct_conf</code> helix and
+                <code>_struct_sheet_range</code> sheet parsing), and V2000 SDF parsers with
+                interactive quaternion trackball rotation. Bake 2-tone cel-shaded cartoon ribbons,
+                1.4 Å water-probe marching-squares SAS surfaces, or ball-and-stick ligands directly
+                as scalable vector art, with optional cached RCSB PDB and AlphaFold DB v6 ID fetch.
+              </p>
+            </article>
+
+            <article class="cap-card">
+              <div class="cap-top">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="cap-icon" aria-hidden="true">
+                  <path d="M10 2.5L16 5V10C16 13.8 13.4 16.7 10 17.8C6.6 16.7 4 13.8 4 10V5L10 2.5Z" />
+                  <path d="M7.5 10.2L9.2 11.9L12.8 8.3" />
+                </svg>
+                <span class="crate-tag">biofig-normalize · biofig-io</span>
+              </div>
+              <h3>SPDX License Firewall &amp; Journal Preflight</h3>
+              <p>
+                Normalize external SVGs in perceptual Oklab color space while preserving named sub-icon
+                groups for domain recoloring. Preflight checks enforce journal font floors, Machado
+                color-vision-deficiency contrast, and SPDX license compliance while generating
+                copy-ready Plain, Markdown, and BibTeX attribution blocks automatically.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">ARCHITECTURE &amp; GOVERNANCE</div>
+            <h2>Permissive core format. Transparent licensing. Local-first security.</h2>
+          </div>
+
+          <div class="arch-grid">
+            <div class="arch-table-wrap">
+              <table class="arch-table">
+                <thead>
+                  <tr>
+                    <th>Component</th>
+                    <th>License</th>
+                    <th>Role</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>biofig-core</code></td>
+                    <td><code>MIT OR Apache-2.0</code></td>
+                    <td><code>.biofig</code> v2.1 schema, geometry, brushes, preflight, SVG</td>
+                  </tr>
+                  <tr>
+                    <td><code>biofig-stats</code></td>
+                    <td><code>MIT OR Apache-2.0</code></td>
+                    <td>Biostatistics, Prism/XLSX parsers, SVG plot engine</td>
+                  </tr>
+                  <tr>
+                    <td><code>biofig-mol3d</code></td>
+                    <td><code>MIT OR Apache-2.0</code></td>
+                    <td>PDB/mmCIF/SDF parser, cel-shaded &amp; SAS surface baker</td>
+                  </tr>
+                  <tr>
+                    <td><code>biofig-normalize</code></td>
+                    <td><code>MIT OR Apache-2.0</code></td>
+                    <td>Oklab palette &amp; stroke harmonization, SVG sanitizer</td>
+                  </tr>
+                  <tr>
+                    <td><code>biofig-io</code> &amp; <code>sciplate-cli</code></td>
+                    <td><code>MIT OR Apache-2.0</code></td>
+                    <td>PDF, 600–1200 DPI TIFF, OOXML <code>.pptx</code>, FTS5, MCP server</td>
+                  </tr>
+                  <tr>
+                    <td><code>apps/desktop</code></td>
+                    <td><code>AGPL-3.0-only</code></td>
+                    <td>Tauri v2 + React + WASM desktop &amp; browser Studio</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="privacy-box">
+              <h3>Built for unpublished science</h3>
+              <p>
+                SciPlate has no user accounts, no analytics beacons, and no cloud storage
+                requirement. Unpublished clinical datasets, proprietary drug targets, and manuscript
+                figures remain strictly on your local filesystem.
+              </p>
+              <p>
+                Even the <a href="./studio/">Web Studio</a> served on this site executes the compiled
+                Rust-WASM kernel locally inside your browser tab — zero files are uploaded to any
+                server.
+              </p>
+              <div class="privacy-links">
+                <a href="./studio/" class="btn btn-primary">Launch Web Studio</a>
+                <a
+                  href="https://github.com/flexs2n/SciPlate/blob/main/docs/TECHNICAL_SPEC_v2_1.md"
+                  class="btn btn-outline"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Read Technical Spec
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <span class="footer-title">SciPlate v2.0</span>
+          <span class="footer-sub">Open-source scientific illustration, 3D molecular baking &amp; biostatistics.</span>
+        </div>
+        <div class="footer-links">
+          <a href="./studio/">Web Studio</a>
+          <a href="https://github.com/flexs2n/SciPlate/releases" target="_blank" rel="noreferrer">Releases</a>
+          <a href="https://github.com/flexs2n/SciPlate" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/flexs2n/SciPlate/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer">Contributing</a>
+          <a href="https://github.com/flexs2n/SciPlate/blob/main/LICENSE" target="_blank" rel="noreferrer">Licenses</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

@@ -40,18 +40,23 @@ jobs:
         run: |
           cargo build --release -p biofig-wasm --target wasm32-unknown-unknown
           wasm-bindgen target/wasm32-unknown-unknown/release/biofig_wasm.wasm --out-dir apps/desktop/src/wasm --target web
-      - name: Build Web Demo Bundle
+      - name: Assemble GitHub Pages Site (Homepage + /studio)
         run: |
           pnpm --dir apps/desktop install --frozen-lockfile
           pnpm --dir apps/desktop run build
-          cp apps/desktop/dist/index.html apps/desktop/dist/404.html
-          touch apps/desktop/dist/.nojekyll
+          rm -rf _site
+          mkdir -p _site/screenshots _site/studio
+          cp -r apps/site/* _site/
+          cp docs/screenshots/*.png _site/screenshots/
+          cp -r apps/desktop/dist/* _site/studio/
+          cp _site/index.html _site/404.html
+          touch _site/.nojekyll
       - uses: actions/configure-pages@v5
         with:
           enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/desktop/dist
+          path: _site
 
   deploy:
     name: Deploy to GitHub Pages

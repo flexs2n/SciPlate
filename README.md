@@ -9,7 +9,7 @@
 **The local-first, open-source scientific visual communication suite.**  
 Design publication-grade biological pathways, bake 2-tone cel-shaded 3D PDB/AlphaFold structures, run live-linked biostatistics & Kaplan-Meier/4PL graphing, import micrographs with calibrated scale bars, and export journal-ready SVG, Vector PDF, 600–1200 DPI LZW TIFF, and editable native PowerPoint `.pptx` — all backed by a **Rust + WebAssembly** geometry kernel and the human-readable, Git-diffable `.biofig` format.
 
-**[Try the Live Web Demo (Zero Install — Runs Locally in Browser WASM) →](https://flexs2n.github.io/SciPlate/)**
+**[Visit the SciPlate Homepage &amp; BioRender Comparison →](https://flexs2n.github.io/SciPlate/)** · **[Launch Live Web Studio (Zero Install — Client-Side WASM) →](https://flexs2n.github.io/SciPlate/studio/)**
 
 ---
 
@@ -52,8 +52,9 @@ Design publication-grade biological pathways, bake 2-tone cel-shaded 3D PDB/Alph
 
 ## Live Web Demo & Desktop Installers
 
-### 1. Live Web Demo (GitHub Pages)
-Open **[https://flexs2n.github.io/SciPlate/](https://flexs2n.github.io/SciPlate/)** — compiles and runs the full Rust-WASM geometry, 3D molecular, and biostatistics engine locally in your browser with zero server backend.
+### 1. Project Homepage & Live Web Studio (GitHub Pages)
+- **Homepage & BioRender Comparison:** **[https://flexs2n.github.io/SciPlate/](https://flexs2n.github.io/SciPlate/)**
+- **Live Interactive Web Studio:** **[https://flexs2n.github.io/SciPlate/studio/](https://flexs2n.github.io/SciPlate/studio/)** — runs the full Rust-WASM geometry, 3D molecular, and biostatistics engine locally in your browser with zero server backend.
 
 ### 2. Native Desktop App (Windows / macOS / Linux)
 Download the latest signed/unsigned pre-built installers from **[GitHub Releases](https://github.com/flexs2n/SciPlate/releases)**:
