@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import initWasm, {
   WasmBiofigEditor,
+  expand_bio_search_terms,
   fit_freehand_path,
   journal_presets,
   list_brand_kits,
@@ -11,6 +12,7 @@ import initWasm, {
   parse_graph_pzfx,
   parse_graph_xlsx,
   scientific_symbols,
+  suggest_templates_for_query,
 } from './wasm/biofig_wasm';
 import { GraphingStudioModal, type PlotCommitRequest } from './GraphingStudioModal';
 import {
@@ -89,6 +91,7 @@ import type {
   DatasetTable,
   IconNode,
   IconRecord,
+  IconStyleMode,
   JournalSpec,
   LicensePolicy,
   Mol3dNode,
@@ -208,6 +211,7 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState('Ready — Rust-WASM kernel active');
 
   const [iconQuery, setIconQuery] = useState('');
+  const [iconStyleMode, setIconStyleMode] = useState<IconStyleMode>('biorender_25d');
   const [icons, setIcons] = useState<IconRecord[]>([]);
   const [favoriteIconIds, setFavoriteIconIds] = useState<string[]>(() => {
     try {
@@ -480,8 +484,19 @@ export function App() {
     if (!doc) {
       return;
     }
-    searchNativeIcons(iconQuery, doc.meta.license_policy, 24).then(setIcons);
-  }, [doc?.meta.license_policy, iconQuery]);
+    const expandedGroups =
+      ready && iconQuery.trim().length > 0
+        ? (expand_bio_search_terms(iconQuery) as string[][])
+        : undefined;
+    searchNativeIcons(iconQuery, doc.meta.license_policy, 24, expandedGroups).then(setIcons);
+  }, [doc?.meta.license_policy, iconQuery, ready]);
+
+  const suggestedTemplates = useMemo(() => {
+    if (!ready || iconQuery.trim().length < 2) {
+      return [] as TemplateInfo[];
+    }
+    return suggest_templates_for_query(iconQuery, 2) as TemplateInfo[];
+  }, [iconQuery, ready]);
 
   useEffect(() => {
     if (!ready) {
@@ -1650,7 +1665,8 @@ export function App() {
     const normalized = normalize_svg_to_palette(
       record.svg_inline,
       doc.meta.palette_slug,
-      record.spdx
+      record.spdx,
+      iconStyleMode
     ) as { svg: string };
     editor.register_asset({
       id: record.id,
@@ -1796,7 +1812,12 @@ export function App() {
       return;
     }
     const rawSvg = await file.text();
-    const normalized = normalize_svg_to_palette(rawSvg, doc.meta.palette_slug, null) as {
+    const normalized = normalize_svg_to_palette(
+      rawSvg,
+      doc.meta.palette_slug,
+      null,
+      iconStyleMode
+    ) as {
       svg: string;
     };
     const assetId = nextId('local_svg');
@@ -2646,13 +2667,41 @@ export function App() {
             <div className="flex-1 overflow-y-auto p-3">
               {leftTab === 'icons' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-[#111827]">
                       Scientific Icon Library
                     </span>
-                    <span className="rounded-full bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-semibold text-[#1A73E8]">
-                      {packStatus ? packStatus.installed_count.toLocaleString() : icons.length}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <div
+                        className="flex rounded-md border border-[#E2E7EF] bg-[#F7F8FA] p-0.5 text-[9px]"
+                        title="Icon visual harmonization style"
+                      >
+                        {(
+                          [
+                            ['biorender_25d', '2.5D'],
+                            ['clean_flat', 'Flat'],
+                            ['line_art', 'Line'],
+                          ] as const
+                        ).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            data-testid={`style-mode-${mode}`}
+                            onClick={() => setIconStyleMode(mode)}
+                            className={`rounded px-1.5 py-0.5 font-semibold transition ${
+                              iconStyleMode === mode
+                                ? 'bg-white text-[#1A73E8] shadow-2xs'
+                                : 'text-[#64748B] hover:text-[#111827]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="rounded-full bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-semibold text-[#1A73E8]">
+                        {packStatus ? packStatus.installed_count.toLocaleString() : icons.length}
+                      </span>
+                    </div>
                   </div>
 
                   <input
@@ -2765,6 +2814,34 @@ export function App() {
                         );
                       })}
                   </div>
+
+                  {suggestedTemplates.length > 0 && (
+                    <div
+                      data-testid="paired-template-suggestions"
+                      className="space-y-1 rounded-xl border border-[#1A73E8]/25 bg-[#E8F1FD]/45 p-2"
+                    >
+                      <div className="text-[9px] font-semibold uppercase tracking-wider text-[#1A73E8]">
+                        Paired Pathway Templates
+                      </div>
+                      {suggestedTemplates.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          data-testid={`suggested-tpl-${tpl.id}`}
+                          onClick={() => {
+                            editorRef.current?.load_template(tpl.id);
+                            setSelectedIds([]);
+                            setStatusMessage(`Loaded template: ${tpl.name}`);
+                            refreshView(tool, []);
+                          }}
+                          className="flex w-full items-center justify-between gap-1 rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-left text-[10px] font-medium text-[#111827] transition hover:border-[#1A73E8] hover:text-[#1A73E8]"
+                        >
+                          <span className="truncate">{tpl.name}</span>
+                          <span className="shrink-0 text-[9px] text-[#64748B]">Load →</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <label className="block cursor-pointer rounded-xl border border-dashed border-[#CBD5E1] bg-[#FAFBFD] px-3 py-2 text-center text-[11px] font-medium text-[#475569] transition hover:border-[#1A73E8] hover:bg-[#E8F1FD]/40 hover:text-[#1A73E8]">
                     Import Local SVG (Oklab + Quarantine)

@@ -419,6 +419,7 @@ fn import_local_svg(
         palette,
         stroke_policy: StrokePolicy::default(),
         source_spdx: None,
+        ..NormalizeOptions::default()
     };
     let normalized = normalize_svg(&raw_svg, &options).map_err(|err| err.to_string())?;
     let sha256 = compute_sha256(normalized.svg.as_bytes());

@@ -208,27 +208,66 @@ export async function fetchRemoteStructure(
 export async function searchNativeIcons(
   query: string,
   policy: LicensePolicy,
-  limit = 40
+  limit = 40,
+  expandedGroups?: string[][]
 ): Promise<IconRecord[]> {
   if (!isTauriRuntime()) {
     const pack = await loadBrowserStarterPack();
-    const tokens = query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((t) => t.length > 0);
-    return pack
-      .filter((icon) => {
-        const text = `${icon.name} ${icon.category} ${icon.author} ${icon.source} ${icon.spdx}`.toLowerCase();
-        const matchesQuery = tokens.every((tok) => text.includes(tok));
-        const matchesPolicy =
-          policy === 'UNRESTRICTED' ||
-          (policy === 'CC0_ONLY'
-            ? icon.spdx === 'CC0-1.0'
-            : !icon.spdx.includes('-SA') && !icon.spdx.includes('-NC'));
-        return matchesQuery && matchesPolicy;
-      })
-      .slice(0, limit);
+    const rawTrimmed = query.trim().toLowerCase();
+    const tokens = rawTrimmed.split(/\s+/).filter((t) => t.length > 0);
+    const groups =
+      expandedGroups && expandedGroups.length > 0
+        ? expandedGroups.map((g) => g.map((s) => s.toLowerCase()))
+        : tokens.map((t) => [t]);
+
+    const scored: Array<{ score: number; icon: IconRecord }> = [];
+    for (const icon of pack) {
+      const matchesPolicy =
+        policy === 'UNRESTRICTED' ||
+        (policy === 'CC0_ONLY'
+          ? icon.spdx === 'CC0-1.0'
+          : !icon.spdx.includes('-SA') && !icon.spdx.includes('-NC'));
+      if (!matchesPolicy) {
+        continue;
+      }
+
+      const nameLower = icon.name.toLowerCase();
+      const hay = `${nameLower} ${icon.category} ${icon.aliases ?? ''} ${icon.author} ${icon.source} ${icon.spdx}`.toLowerCase();
+      const baseQuality = icon.quality_score ?? 65;
+
+      if (tokens.length === 0) {
+        scored.push({ score: baseQuality, icon });
+        continue;
+      }
+
+      let matchedAllGroups = true;
+      let matchScore = 0;
+      if (nameLower.includes(rawTrimmed)) {
+        matchScore += 35;
+      }
+      for (const group of groups) {
+        let bestForGroup = 0;
+        for (const term of group) {
+          if (nameLower.includes(term)) {
+            bestForGroup = Math.max(bestForGroup, term === rawTrimmed ? 28 : 16);
+          } else if (hay.includes(term)) {
+            bestForGroup = Math.max(bestForGroup, 9);
+          }
+        }
+        if (bestForGroup === 0) {
+          matchedAllGroups = false;
+          break;
+        }
+        matchScore += bestForGroup;
+      }
+
+      if (matchedAllGroups) {
+        scored.push({ score: matchScore + baseQuality * 0.2, icon });
+      }
+    }
+
+    scored.sort((a, b) => b.score - a.score || a.icon.name.localeCompare(b.icon.name));
+    return scored.slice(0, limit).map((item) => item.icon);
   }
   return invoke<IconRecord[]>('search_icons', { query, policy, limit });
 }

@@ -651,6 +651,8 @@ export interface PreflightReport {
   };
 }
 
+export type IconStyleMode = 'biorender_25d' | 'clean_flat' | 'line_art';
+
 export interface IconRecord {
   id: string;
   name: string;
@@ -661,6 +663,8 @@ export interface IconRecord {
   url: string | null;
   sha256: string;
   svg_inline: string;
+  aliases?: string;
+  quality_score?: number;
 }
 
 export interface CanvasFrame {

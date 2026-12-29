@@ -6,16 +6,17 @@ use biofig_core::{
     PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
     SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
     apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
-    build_slide_deck_document, builtin_brand_kits, fit_freehand_bezier, generate_bilayer,
-    generate_brush_geometry, list_pathway_templates, move_membrane_control_point_in_doc,
-    move_path_control_point_in_doc, move_protein_with_snap_in_doc, render_document_to_svg,
-    route_connector, run_preflight,
+    build_slide_deck_document, builtin_brand_kits, expand_search_terms, fit_freehand_bezier,
+    generate_bilayer, generate_brush_geometry, list_pathway_templates,
+    move_membrane_control_point_in_doc, move_path_control_point_in_doc,
+    move_protein_with_snap_in_doc, render_document_to_svg, route_connector, run_preflight,
+    suggest_matching_templates,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
     sample_gpcr_helix_bundle_pdb,
 };
-use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, normalize_svg};
+use biofig_normalize::{JournalPalette, NormalizeOptions, StrokePolicy, StyleMode, normalize_svg};
 use biofig_stats::{
     DatasetKind, DatasetTable, DescriptiveSummary, FourPlFit, LinearFit, LogRankResult,
     MannWhitneyResult, MichaelisMentenFit, OneWayAnovaResult, PlotKind, PlotStyle, PostHocMethod,
@@ -457,10 +458,21 @@ pub fn render_mol3d_preview(
 }
 
 #[wasm_bindgen]
+pub fn expand_bio_search_terms(query: &str) -> Result<JsValue, JsValue> {
+    to_js(&expand_search_terms(query))
+}
+
+#[wasm_bindgen]
+pub fn suggest_templates_for_query(query: &str, limit: usize) -> Result<JsValue, JsValue> {
+    to_js(&suggest_matching_templates(query, limit))
+}
+
+#[wasm_bindgen]
 pub fn normalize_svg_to_palette(
     raw_svg: &str,
     palette_slug: &str,
     source_spdx: Option<String>,
+    style_mode: Option<String>,
 ) -> Result<JsValue, JsValue> {
     let palette = match palette_slug {
         "cell" => JournalPalette::Cell,
@@ -468,10 +480,15 @@ pub fn normalize_svg_to_palette(
         "okabe_ito" => JournalPalette::OkabeIto,
         _ => JournalPalette::Nature,
     };
+    let resolved_style = style_mode
+        .as_deref()
+        .map(StyleMode::from_slug)
+        .unwrap_or(StyleMode::BioRender25D);
     let options = NormalizeOptions {
         palette,
         stroke_policy: StrokePolicy::default(),
         source_spdx,
+        style_mode: resolved_style,
     };
     let normalized = normalize_svg(raw_svg, &options)
         .map_err(|err| JsValue::from_str(&err.to_string()))?;

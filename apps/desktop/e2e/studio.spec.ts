@@ -341,4 +341,23 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(page.getByText(/Clustered Z-Score Heatmap/)).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
   });
+
+  test('supports biological ontology synonym search, paired template suggestions, and 2.5D style mode', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: 'icons', exact: true }).click();
+    await page.getByTestId('style-mode-line_art').click();
+    await page.getByTestId('style-mode-biorender_25d').click();
+
+    const searchInput = page.getByPlaceholder(/FTS5 search icons/);
+    await searchInput.fill('OXPHOS');
+    await expect(page.getByRole('button', { name: /Mitochondri/ }).first()).toBeVisible();
+
+    await searchInput.fill('CD279');
+    await expect(page.getByTestId('paired-template-suggestions')).toBeVisible();
+    await page.getByTestId('suggested-tpl-tumor_microenvironment').click();
+    await expect(page.getByTestId('status-bar')).toContainText(
+      'Loaded template: Tumor Microenvironment (TME)'
+    );
+  });
 });
