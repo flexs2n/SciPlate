@@ -963,4 +963,47 @@ mod tests {
         assert!(groups.contains(&"gpcr_1".to_string()));
         assert!(groups.contains(&"kinase_box".to_string()));
     }
+
+    #[test]
+    fn builds_40_templates_and_journal_auto_fix_resolves_preflight_violations() {
+        let templates = list_pathway_templates();
+        assert_eq!(templates.len(), 40);
+        for tpl in &templates {
+            let doc = build_pathway_template(&tpl.id)
+                .unwrap_or_else(|| panic!("template {} missing", tpl.id));
+            let svg = render_document_to_svg(&doc, None);
+            assert!(svg.starts_with("<svg "));
+        }
+
+        let mut doc = default_v1_showcase_document();
+        doc.add_node(
+            "board_1",
+            SceneNode::RichText(RichTextNode {
+                id: "tiny_note".to_string(),
+                position: PointMm::new(10.0, 110.0),
+                font_family: "Liberation Sans".to_string(),
+                font_size_pt: 3.5,
+                line_height: 1.2,
+                default_color: "#0F172A".to_string(),
+                align: TextAlign::Left,
+                max_width_mm: None,
+                spans: vec![TextSpan::plain("Too tiny for Nature")],
+            }),
+        );
+        let before = run_preflight(&doc);
+        assert!(before.warning_count > 0 || !before.passed);
+
+        let mut session = EditorSession::new(doc);
+        assert!(session.execute(EditorCommand::JournalAutoFix {
+            artboard_id: "board_1".to_string(),
+        }));
+        let after = run_preflight(&session.document);
+        assert!(after.passed);
+        assert_eq!(after.warning_count, 0);
+        if let Some(SceneNode::RichText(txt)) = session.document.find_node("tiny_note") {
+            assert!(txt.font_size_pt >= 6.0);
+        } else {
+            panic!("tiny_note missing");
+        }
+    }
 }

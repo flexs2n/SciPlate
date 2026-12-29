@@ -178,6 +178,9 @@ pub enum EditorCommand {
         ry_mm: f64,
         style: Option<BilayerStyle>,
     },
+    JournalAutoFix {
+        artboard_id: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -573,6 +576,9 @@ impl EditorSession {
                 );
                 true
             }
+            EditorCommand::JournalAutoFix { artboard_id } => {
+                self.apply_journal_auto_fix(&artboard_id)
+            }
         }
     }
 
@@ -929,6 +935,99 @@ impl EditorSession {
             }
         }
         true
+    }
+
+    fn apply_journal_auto_fix(&mut self, artboard_id: &str) -> bool {
+        let board_ids: Vec<String> = self
+            .document
+            .artboards
+            .iter()
+            .find(|b| b.id == artboard_id)
+            .map(|b| b.node_ids.clone())
+            .unwrap_or_default();
+
+        let mut changed = false;
+        let min_font = self.document.meta.journal_preset.spec().min_font_pt.max(6.0);
+        let report_before = crate::preflight::run_preflight(&self.document);
+        let has_cvd_warning = report_before
+            .diagnostics
+            .iter()
+            .any(|d| d.category == crate::preflight::DiagnosticCategory::ColorblindContrast);
+
+        for node in &mut self.document.nodes {
+            if !board_ids.is_empty() && !board_ids.iter().any(|id| id == node.id()) {
+                continue;
+            }
+            match node {
+                SceneNode::RichText(txt) => {
+                    if txt.font_size_pt < min_font {
+                        txt.font_size_pt = min_font;
+                        changed = true;
+                    }
+                    if txt.font_family.trim().is_empty() {
+                        txt.font_family = "Liberation Sans".to_string();
+                        changed = true;
+                    }
+                }
+                SceneNode::CurvedText(ct) => {
+                    if ct.font_size_pt < min_font {
+                        ct.font_size_pt = min_font;
+                        changed = true;
+                    }
+                }
+                SceneNode::Table(tbl) => {
+                    if tbl.font_size_pt < min_font {
+                        tbl.font_size_pt = min_font;
+                        changed = true;
+                    }
+                }
+                SceneNode::Shape(shape) => {
+                    if (shape.stroke_width_mm - 0.35).abs() > 0.01 {
+                        shape.stroke_width_mm = 0.35;
+                        changed = true;
+                    }
+                }
+                SceneNode::Connector(conn) => {
+                    if (conn.style.stroke_width_mm - 0.35).abs() > 0.01 {
+                        conn.style.stroke_width_mm = 0.35;
+                        changed = true;
+                    }
+                }
+                SceneNode::Plot(plot) if plot.style.font_size_pt < min_font => {
+                    plot.style.font_size_pt = min_font;
+                    if let Some(ds) = self.document.datasets.get(&plot.dataset_ref) {
+                        let rendered =
+                            biofig_stats::render_plot_svg(ds, plot.kind, &plot.style);
+                        plot.cached_svg = Arc::new(rendered.svg);
+                    }
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+
+        if has_cvd_warning {
+            self.document.meta.palette_slug = "okabe_ito".to_string();
+            self.document.meta.brand_kit_ref = Some("Okabe-Ito Accessible".to_string());
+            let palette = ["#0072B2", "#E69F00", "#009E73", "#56B4E9", "#CC79A7"];
+            for (idx, node) in self.document.nodes.iter_mut().enumerate() {
+                let color = palette[idx % palette.len()].to_string();
+                match node {
+                    SceneNode::Shape(s) => s.fill_color = color,
+                    SceneNode::Protein(p) => {
+                        p.fill_color = color;
+                        p.accent_color = palette[(idx + 1) % palette.len()].to_string();
+                    }
+                    SceneNode::Membrane(m) => {
+                        m.style.outer_head_color = "#0072B2".to_string();
+                        m.style.inner_head_color = "#56B4E9".to_string();
+                    }
+                    _ => {}
+                }
+            }
+            changed = true;
+        }
+        changed
     }
 
     fn apply_unify_typography(

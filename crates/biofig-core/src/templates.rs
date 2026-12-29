@@ -180,6 +180,132 @@ pub fn list_pathway_templates() -> Vec<TemplateInfo> {
             "Structured screening, exclusion, randomization into treatment vs placebo arms, follow-up retention, and primary analysis.",
             JournalPreset::NatureDoubleCol,
         ),
+        tpl_info(
+            "graphical_abstract_3panel",
+            "3-Panel Graphical Abstract",
+            "Publication Layouts",
+            "Structured 3-column graphical abstract with Problem, Molecular Mechanism, and Therapeutic Outcome panels.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "scrnaseq_spatial_pipeline",
+            "scRNA-Seq & Spatial Omics",
+            "Omics & Genomics",
+            "Tissue dissociation, droplet single-cell vs spatial barcoding, UMAP cell-state clustering, and marker gene table.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "protac_degradation",
+            "PROTAC Protein Degradation",
+            "Drug Discovery",
+            "Heterobifunctional PROTAC ternary complex bridging POI and E3 ubiquitin ligase for 26S proteasomal degradation.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "organ_on_a_chip",
+            "Organ-on-a-Chip Microfluidics",
+            "Assays & Workflows",
+            "Dual microfluidic perfusion channels separated by a porous barrier membrane with epithelial and endothelial layers.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "mouse_dosing_schedule",
+            "Mouse Dosing & PK Schedule",
+            "Assays & Workflows",
+            "Longitudinal IV/IP dosing schedule, serial plasma PK collection timepoints, efficacy monitoring, and tissue harvest.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "aav_gene_therapy",
+            "AAV Gene Therapy Vector Map",
+            "Genome Engineering",
+            "ITR-flanked promoter, therapeutic transgene, WPRE, and polyA expression cassette packaged for hepatocyte transduction.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "western_blot_multipanel",
+            "Multi-Panel Blot & Quantitation",
+            "Publication Layouts",
+            "Structured multi-panel figure layout pairing SDS-PAGE immunoblot lanes, kDa markers, and densitometry summary.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "prime_editing_pegrna",
+            "CRISPR Prime Editing (PE3)",
+            "Genome Engineering",
+            "nCas9-reverse transcriptase fusion guided by pegRNA installing precise point edits without double-strand breaks.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "autophagy_lysosome",
+            "Autophagy & Lysosome Fusion",
+            "Cell Biology",
+            "Phagophore initiation, LC3-II double-membrane autophagosome closure, lysosomal fusion, and macromolecule recycling.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "pd1_checkpoint_blockade",
+            "PD-1 / CTLA-4 Checkpoint Therapy",
+            "Immunology",
+            "Dual-antibody checkpoint blockade releasing T-cell exhaustion at the tumor synapse to restore cytotoxic effector lysis.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "bispecific_t_cell_engager",
+            "Bispecific T-Cell Engager (BiTE)",
+            "Drug Discovery",
+            "Engineered bispecific antibody bridging CD3+ cytotoxic T cells to tumor-associated antigen for targeted cell killing.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "ferroptosis_lipid_perox",
+            "Ferroptosis & Lipid Peroxidation",
+            "Oncology",
+            "System xc- inhibition, GSH depletion, GPX4 inactivation, Fe2+ Fenton chemistry, and membrane lipid peroxidation.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "inflammasome_nlrp3",
+            "NLRP3 Inflammasome & Pyroptosis",
+            "Immunology",
+            "TLR4 priming, K+ efflux channel activation, NLRP3-ASC-Caspase-1 assembly, IL-1b release, and Gasdermin D pore.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "viral_entry_replication",
+            "Enveloped Virus Entry & Budding",
+            "Cell Biology",
+            "Host receptor attachment, endosomal membrane fusion, viral RNA genome translation, assembly, and virion release.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "gut_microbiome_axis",
+            "Gut-Brain Microbiome Axis",
+            "Neuroscience",
+            "Intestinal epithelial monolayer, commensal SCFA metabolites, systemic vascular transport, and CNS neuromodulation.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "stem_cell_organoid",
+            "iPSC to 3D Organoid Protocol",
+            "Cell Biology",
+            "Pluripotent iPSC expansion, morphogen patterning, extracellular matrix embedding, and mature 3D organoid profiling.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "atac_chip_epigenetics",
+            "ChIP-Seq & ATAC-Seq Epigenetics",
+            "Omics & Genomics",
+            "Chromatin accessibility Tn5 tagmentation vs antibody ChIP pulldown, peak calling, and transcription factor motif table.",
+            JournalPreset::NatureDoubleCol,
+        ),
+        tpl_info(
+            "pharma_pk_pd_cascade",
+            "PK/PD Exposure-Response Cascade",
+            "Drug Discovery",
+            "Drug dosing to plasma exposure, receptor occupancy target engagement, proximal biomarker, and clinical efficacy.",
+            JournalPreset::NatureDoubleCol,
+        ),
     ]
 }
 
@@ -207,6 +333,24 @@ pub fn build_pathway_template(template_id: &str) -> Option<BiofigDocument> {
         "qpcr_rnaseq_workflow" => Some(build_qpcr_rnaseq_template()),
         "mitochondrial_oxphos" => Some(build_oxphos_template()),
         "consort_trial_diagram" => Some(build_consort_template()),
+        "graphical_abstract_3panel" => Some(build_graphical_abstract_template()),
+        "scrnaseq_spatial_pipeline" => Some(build_scrnaseq_spatial_template()),
+        "protac_degradation" => Some(build_protac_template()),
+        "organ_on_a_chip" => Some(build_organ_chip_template()),
+        "mouse_dosing_schedule" => Some(build_mouse_dosing_template()),
+        "aav_gene_therapy" => Some(build_aav_vector_template()),
+        "western_blot_multipanel" => Some(build_western_multipanel_template()),
+        "prime_editing_pegrna" => Some(build_prime_editing_template()),
+        "autophagy_lysosome" => Some(build_autophagy_template()),
+        "pd1_checkpoint_blockade" => Some(build_pd1_blockade_template()),
+        "bispecific_t_cell_engager" => Some(build_bispecific_template()),
+        "ferroptosis_lipid_perox" => Some(build_ferroptosis_template()),
+        "inflammasome_nlrp3" => Some(build_inflammasome_template()),
+        "viral_entry_replication" => Some(build_viral_entry_template()),
+        "gut_microbiome_axis" => Some(build_gut_brain_template()),
+        "stem_cell_organoid" => Some(build_organoid_template()),
+        "atac_chip_epigenetics" => Some(build_epigenetics_template()),
+        "pharma_pk_pd_cascade" => Some(build_pkpd_template()),
         _ => None,
     }
 }
@@ -1766,5 +1910,303 @@ fn build_consort_template() -> BiofigDocument {
     add_conn(&mut doc, "cs_4", "c_random", AnchorPort::BottomRight, "c_arm_pl", AnchorPort::Top, None, false, ArrowheadKind::ActivationArrow, None);
     add_conn(&mut doc, "cs_5", "c_arm_tx", AnchorPort::Bottom, "c_anal_tx", AnchorPort::Top, Some("4 lost"), false, ArrowheadKind::ActivationArrow, None);
     add_conn(&mut doc, "cs_6", "c_arm_pl", AnchorPort::Bottom, "c_anal_pl", AnchorPort::Top, Some("5 lost"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_graphical_abstract_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("3-Panel Graphical Abstract", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "ga_title", "Graphical Abstract ", "Pathway Discovery to Therapeutic Validation");
+    add_box(&mut doc, "ga_p1", "A. Disease Context", BasicShapeKind::RoundedBox, 10.0, 22.0, 50.0, 88.0, "#F8FAFC", "#CBD5E1", "#1D3557");
+    add_box(&mut doc, "ga_p2", "B. Molecular Mechanism", BasicShapeKind::RoundedBox, 66.0, 22.0, 52.0, 88.0, "#F0FDFA", "#2A9D8F", "#134E4A");
+    add_box(&mut doc, "ga_p3", "C. In Vivo Outcome", BasicShapeKind::RoundedBox, 124.0, 22.0, 48.0, 88.0, "#EFF6FF", "#1A73E8", "#1E3A8A");
+    add_box(&mut doc, "ga_node1", "Aberrant Signaling", BasicShapeKind::RoundedBox, 16.0, 62.0, 38.0, 16.0, "#FEE2E2", "#B91C1C", "#7F1D1D");
+    add_box(&mut doc, "ga_node2", "Small-Molecule Modulator", BasicShapeKind::RoundedBox, 72.0, 62.0, 40.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_box(&mut doc, "ga_node3", "Tumor Regression", BasicShapeKind::RoundedBox, 130.0, 62.0, 36.0, 16.0, "#1A73E8", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "ga_c1", "ga_node1", AnchorPort::Right, "ga_node2", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "ga_c2", "ga_node2", AnchorPort::Right, "ga_node3", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_scrnaseq_spatial_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("scRNA-Seq & Spatial Transcriptomics", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "sc_title", "Single-Cell & Spatial Omics ", "Droplet Barcoding vs Spatial Capture");
+    add_box(&mut doc, "sc_tissue", "Biopsy Tissue", BasicShapeKind::RoundedBox, 10.0, 48.0, 34.0, 18.0, "#FEF3C7", "#B45309", "#78350F");
+    add_box(&mut doc, "sc_10x", "10x scRNA-Seq (GEMs)", BasicShapeKind::RoundedBox, 58.0, 26.0, 48.0, 18.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "sc_visium", "Spatial Grid Capture", BasicShapeKind::RoundedBox, 58.0, 68.0, 48.0, 18.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "sc_umap", "Integrated UMAP & Cell States", BasicShapeKind::RoundedBox, 120.0, 46.0, 52.0, 22.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "sc_c1", "sc_tissue", AnchorPort::TopRight, "sc_10x", AnchorPort::Left, Some("Dissociate"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "sc_c2", "sc_tissue", AnchorPort::BottomRight, "sc_visium", AnchorPort::Left, Some("Cryosection"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "sc_c3", "sc_10x", AnchorPort::Right, "sc_umap", AnchorPort::TopLeft, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "sc_c4", "sc_visium", AnchorPort::Right, "sc_umap", AnchorPort::BottomLeft, None, false, ArrowheadKind::ActivationArrow, None);
+    add_simple_table(&mut doc, "sc_tbl", 118.0, 80.0, vec![28.0, 26.0], &["Cluster", "Marker"], &[&["CD8+ Tex", "PDCD1"], &["TAM M2", "CD163"]]);
+    doc
+}
+
+fn build_protac_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("PROTAC Targeted Protein Degradation", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "pr_title", "PROTAC Ternary Complex ", "Ubiquitin-Proteasome Targeted Degradation");
+    add_box(&mut doc, "pr_poi", "Target Protein (POI)", BasicShapeKind::Ellipse, 14.0, 38.0, 36.0, 24.0, "#E76F51", "#7F1D1D", "#FFFFFF");
+    add_box(&mut doc, "pr_linker", "PROTAC Linker", BasicShapeKind::RoundedBox, 58.0, 44.0, 30.0, 12.0, "#E9C46A", "#92400E", "#1D3557");
+    add_box(&mut doc, "pr_e3", "E3 Ligase (CRBN/VHL)", BasicShapeKind::Ellipse, 96.0, 38.0, 42.0, 24.0, "#457B9D", "#1D3557", "#FFFFFF");
+    add_box(&mut doc, "pr_ub", "Poly-Ubiquitination (K48)", BasicShapeKind::RoundedBox, 40.0, 78.0, 52.0, 16.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "pr_prot", "26S Proteasome Cleavage", BasicShapeKind::RoundedBox, 112.0, 78.0, 54.0, 16.0, "#1D3557", "#0F172A", "#FFFFFF");
+    add_conn(&mut doc, "pr_c1", "pr_poi", AnchorPort::Right, "pr_linker", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "pr_c2", "pr_linker", AnchorPort::Right, "pr_e3", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "pr_c3", "pr_e3", AnchorPort::Bottom, "pr_ub", AnchorPort::Top, Some("Ub transfer"), false, ArrowheadKind::ActivationArrow, Some(PtmBadge::Ubiquitination));
+    add_conn(&mut doc, "pr_c4", "pr_ub", AnchorPort::Right, "pr_prot", AnchorPort::Left, Some("Degrade"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_organ_chip_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Organ-on-a-Chip Microfluidic Device", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "oc_title", "Organ-on-a-Chip ", "Dual-Channel Microfluidic Barrier");
+    add_box(&mut doc, "oc_upper", "Apical Air / Media Channel", BasicShapeKind::RoundedBox, 16.0, 24.0, 148.0, 24.0, "#E0F2FE", "#0284C7", "#0C4A6E");
+    add_box(&mut doc, "oc_lower", "Basolateral Vascular Channel", BasicShapeKind::RoundedBox, 16.0, 74.0, 148.0, 24.0, "#FFE4E6", "#E11D48", "#881337");
+    doc.add_node(
+        "board_1",
+        SceneNode::ParametricBrush(ParametricBrushNode {
+            id: "oc_cells".to_string(),
+            name: "Epithelial Barrier".to_string(),
+            kind: BrushKind::CellLayer,
+            path: BezierPath {
+                segments: vec![CubicSegment::new(
+                    PointMm::new(22.0, 56.0),
+                    PointMm::new(66.0, 56.0),
+                    PointMm::new(114.0, 56.0),
+                    PointMm::new(158.0, 56.0),
+                )],
+                closed: false,
+            },
+            style: ParametricBrushStyle::for_kind(BrushKind::CellLayer),
+        }),
+    );
+    add_label(&mut doc, "oc_lbl", 60.0, 104.0, "Porous PDMS Membrane · Laminar Shear Flow", "#475569", 7.0, true);
+    doc
+}
+
+fn build_mouse_dosing_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("In Vivo Mouse Dosing & PK Schedule", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "md_title", "In Vivo Dosing & PK Schedule ", "(n = 10 / arm · Q3D Regimen)");
+    add_box(&mut doc, "md_d0", "Day 0: Implant", BasicShapeKind::RoundedBox, 10.0, 36.0, 32.0, 16.0, "#E0E7FF", "#4338CA", "#1E1B4B");
+    add_box(&mut doc, "md_d7", "Day 7: IV Dose 1", BasicShapeKind::RoundedBox, 52.0, 36.0, 34.0, 16.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "md_d14", "Day 14: PK Bleed", BasicShapeKind::RoundedBox, 96.0, 36.0, 34.0, 16.0, "#FEF3C7", "#B45309", "#78350F");
+    add_box(&mut doc, "md_d28", "Day 28: Harvest", BasicShapeKind::RoundedBox, 140.0, 36.0, 32.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "md_c1", "md_d0", AnchorPort::Right, "md_d7", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "md_c2", "md_d7", AnchorPort::Right, "md_d14", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "md_c3", "md_d14", AnchorPort::Right, "md_d28", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_simple_table(&mut doc, "md_tbl", 28.0, 72.0, vec![38.0, 36.0, 44.0], &["Arm", "Dose (mg/kg)", "Endpoint"], &[&["Vehicle", "0", "Tumor vol + FACS"], &["Drug X", "10 IV Q3D", "LC-MS PK + IHC"]]);
+    doc
+}
+
+fn build_aav_vector_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("AAV Gene Therapy Vector Map", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "aav_title", "Recombinant AAV9 Vector ", "ITR-Flanked Transgene Expression Cassette");
+    add_box(&mut doc, "aav_itr1", "5' ITR", BasicShapeKind::RoundedBox, 10.0, 42.0, 18.0, 16.0, "#1D3557", "#0F172A", "#FFFFFF");
+    add_box(&mut doc, "aav_prom", "CAG Promoter", BasicShapeKind::RoundedBox, 32.0, 42.0, 34.0, 16.0, "#457B9D", "#1D3557", "#FFFFFF");
+    add_box(&mut doc, "aav_goi", "Therapeutic Transgene", BasicShapeKind::RoundedBox, 70.0, 42.0, 48.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_box(&mut doc, "aav_wpre", "WPRE + pA", BasicShapeKind::RoundedBox, 122.0, 42.0, 28.0, 16.0, "#E9C46A", "#92400E", "#1D3557");
+    add_box(&mut doc, "aav_itr2", "3' ITR", BasicShapeKind::RoundedBox, 154.0, 42.0, 18.0, 16.0, "#1D3557", "#0F172A", "#FFFFFF");
+    add_conn(&mut doc, "aav_c1", "aav_itr1", AnchorPort::Right, "aav_prom", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "aav_c2", "aav_prom", AnchorPort::Right, "aav_goi", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "aav_c3", "aav_goi", AnchorPort::Right, "aav_wpre", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "aav_c4", "aav_wpre", AnchorPort::Right, "aav_itr2", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_label(&mut doc, "aav_cap", 46.0, 74.0, "Total Payload: 4.4 kb (Within 4.7 kb AAV Packaging Limit)", "#334155", 7.5, true);
+    doc
+}
+
+fn build_western_multipanel_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Multi-Panel Blot & Quantitation", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "wbp_title", "Figure 3 ", "p-ERK / Total ERK Immunoblot & Densitometry");
+    add_box(&mut doc, "wbp_a", "A. SDS-PAGE Blot Area (Drop Gel)", BasicShapeKind::RoundedBox, 12.0, 22.0, 76.0, 46.0, "#F8FAFC", "#94A3B8", "#334155");
+    add_box(&mut doc, "wbp_b", "B. Loading Control (GAPDH · 37 kDa)", BasicShapeKind::RoundedBox, 12.0, 76.0, 76.0, 30.0, "#F8FAFC", "#94A3B8", "#334155");
+    add_simple_table(&mut doc, "wbp_c", 98.0, 24.0, vec![28.0, 22.0, 22.0], &["Condition", "p-ERK/ERK", "p-val"], &[&["Vehicle", "1.00 ± 0.08", "—"], &["Agonist", "3.84 ± 0.24", "<0.001"], &["+ Inhib", "1.18 ± 0.11", "0.002"]]);
+    add_label(&mut doc, "wbp_note", 98.0, 82.0, "C. Normalized Band Intensity (n = 3)", "#1D3557", 7.5, true);
+    doc
+}
+
+fn build_prime_editing_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("CRISPR Prime Editing (PE3)", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "pe_title", "CRISPR Prime Editing (PE3) ", "nCas9-RT & pegRNA Flap Resolution");
+    let mut dna_style = ParametricBrushStyle::for_kind(BrushKind::DnaDoubleHelix);
+    dna_style.show_polarity_labels = true;
+    dna_style.cleavage_fraction = Some(0.5);
+    doc.add_node(
+        "board_1",
+        SceneNode::ParametricBrush(ParametricBrushNode {
+            id: "pe_dna".to_string(),
+            name: "Target Locus dsDNA".to_string(),
+            kind: BrushKind::DnaDoubleHelix,
+            path: BezierPath {
+                segments: vec![CubicSegment::new(
+                    PointMm::new(16.0, 56.0),
+                    PointMm::new(62.0, 50.0),
+                    PointMm::new(118.0, 62.0),
+                    PointMm::new(164.0, 56.0),
+                )],
+                closed: false,
+            },
+            style: dna_style,
+        }),
+    );
+    add_box(&mut doc, "pe_cas9", "nCas9 (H840A) + M-MLV RT", BasicShapeKind::RoundedBox, 56.0, 20.0, 66.0, 18.0, "#E9C46A", "#92400E", "#1D3557");
+    add_box(&mut doc, "pe_flap", "3' Flap Equilibration → Precise Edit", BasicShapeKind::RoundedBox, 52.0, 86.0, 74.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "pe_c1", "pe_cas9", AnchorPort::Bottom, "pe_flap", AnchorPort::Top, Some("pegRNA RT"), true, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_autophagy_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Autophagy & Lysosomal Degradation", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "au_title", "Macroautophagy ", "Autophagosome Closure & Lysosomal Fusion");
+    doc.add_node(
+        "board_1",
+        SceneNode::Membrane(MembraneNode {
+            id: "au_vesicle".to_string(),
+            path: crate::bilayer::build_closed_vesicle_path(PointMm::new(82.0, 62.0), 22.0, 17.0),
+            style: BilayerStyle::default(),
+        }),
+    );
+    add_box(&mut doc, "au_init", "ULK1 / Beclin-1 Phagophore", BasicShapeKind::RoundedBox, 10.0, 54.0, 40.0, 16.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "au_lyso", "Autolysosome (Cathepsins)", BasicShapeKind::Ellipse, 124.0, 48.0, 46.0, 28.0, "#E76F51", "#7F1D1D", "#FFFFFF");
+    add_conn(&mut doc, "au_c1", "au_init", AnchorPort::Right, "au_vesicle", AnchorPort::Left, Some("LC3-II"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "au_c2", "au_vesicle", AnchorPort::Right, "au_lyso", AnchorPort::Left, Some("STX17"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_pd1_blockade_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("PD-1 / CTLA-4 Checkpoint Blockade", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "pd1_title", "Immune Checkpoint Blockade ", "Anti-PD-1 Restores CD8+ T-Cell Lysis");
+    let t_mem = BezierPath { segments: vec![CubicSegment::new(PointMm::new(14.0, 38.0), PointMm::new(66.0, 44.0), PointMm::new(116.0, 44.0), PointMm::new(166.0, 38.0))], closed: false };
+    let tum_mem = BezierPath { segments: vec![CubicSegment::new(PointMm::new(14.0, 88.0), PointMm::new(66.0, 82.0), PointMm::new(116.0, 82.0), PointMm::new(166.0, 88.0))], closed: false };
+    let mut pd1 = snap_protein_on_path("pd1_rec", "PD-1 (CD279)", ProteinKind::ReceptorTyrosineKinase, "tcell_mem", &t_mem, 0.36, "#2A9D8F", "#1D3557");
+    pd1.state = crate::bilayer::ProteinState::LigandBound;
+    let pdl1 = snap_protein_on_path("pdl1_lig", "PD-L1", ProteinKind::Gpcr, "tumor_mem", &tum_mem, 0.36, "#E76F51", "#F4A261");
+    doc.add_node("board_1", SceneNode::Membrane(MembraneNode { id: "tcell_mem".to_string(), path: t_mem, style: BilayerStyle::default() }));
+    doc.add_node("board_1", SceneNode::Membrane(MembraneNode { id: "tumor_mem".to_string(), path: tum_mem, style: BilayerStyle::default() }));
+    doc.add_node("board_1", SceneNode::Protein(pd1));
+    doc.add_node("board_1", SceneNode::Protein(pdl1));
+    doc.add_node("board_1", SceneNode::Antibody(AntibodyNode::default_igg("anti_pd1_mab", PointMm::new(112.0, 62.0))));
+    add_conn(&mut doc, "pd1_blk", "anti_pd1_mab", AnchorPort::Left, "pd1_rec", AnchorPort::Right, Some("Blockade"), false, ArrowheadKind::InhibitionTBar, None);
+    doc
+}
+
+fn build_bispecific_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Bispecific T-Cell Engager (BiTE)", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "bi_title", "Bispecific T-Cell Engager ", "CD3 × TAA Cytolytic Bridge");
+    add_box(&mut doc, "bi_tcell", "CD3+ Cytotoxic T Cell", BasicShapeKind::Ellipse, 14.0, 42.0, 46.0, 34.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "bi_tumor", "TAA+ Tumor Cell", BasicShapeKind::Ellipse, 122.0, 42.0, 46.0, 34.0, "#FEE2E2", "#B91C1C", "#7F1D1D");
+    doc.add_node("board_1", SceneNode::Antibody(AntibodyNode::default_igg("bite_ab", PointMm::new(91.0, 58.0))));
+    add_conn(&mut doc, "bi_c1", "bi_tcell", AnchorPort::Right, "bite_ab", AnchorPort::Left, Some("Anti-CD3"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "bi_c2", "bite_ab", AnchorPort::Right, "bi_tumor", AnchorPort::Left, Some("Anti-TAA"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_ferroptosis_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Ferroptosis & Lipid Peroxidation", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "fe_title", "Ferroptosis Pathway ", "System xc- / GPX4 Axis & Lipid ROS");
+    let mem = BezierPath { segments: vec![CubicSegment::new(PointMm::new(14.0, 42.0), PointMm::new(66.0, 36.0), PointMm::new(116.0, 48.0), PointMm::new(166.0, 42.0))], closed: false };
+    let mut xct = snap_protein_on_path("fe_xct", "System xc-", ProteinKind::IonChannel, "fe_mem", &mem, 0.28, "#457B9D", "#2A9D8F");
+    xct.state = crate::bilayer::ProteinState::ChannelBlocked;
+    doc.add_node("board_1", SceneNode::Membrane(MembraneNode { id: "fe_mem".to_string(), path: mem, style: BilayerStyle::default() }));
+    doc.add_node("board_1", SceneNode::Protein(xct));
+    add_box(&mut doc, "fe_gpx4", "GSH / GPX4 Antioxidant Defense", BasicShapeKind::RoundedBox, 26.0, 74.0, 56.0, 16.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "fe_ros", "Fe2+ Fenton Lipid Peroxidation", BasicShapeKind::RoundedBox, 104.0, 74.0, 58.0, 16.0, "#FEE2E2", "#B91C1C", "#7F1D1D");
+    add_conn(&mut doc, "fe_c1", "fe_gpx4", AnchorPort::Right, "fe_ros", AnchorPort::Left, Some("Suppresses"), false, ArrowheadKind::InhibitionTBar, None);
+    doc
+}
+
+fn build_inflammasome_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("NLRP3 Inflammasome & Pyroptosis", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "inf_title", "NLRP3 Inflammasome ", "Caspase-1 Activation & Gasdermin D Pore");
+    add_box(&mut doc, "inf_prime", "Signal 1: TLR4 → NF-kB Priming", BasicShapeKind::RoundedBox, 12.0, 26.0, 54.0, 16.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "inf_nlrp3", "Signal 2: NLRP3 / ASC / Casp-1", BasicShapeKind::RoundedBox, 12.0, 58.0, 54.0, 18.0, "#FEF3C7", "#B45309", "#78350F");
+    add_box(&mut doc, "inf_il1b", "Mature IL-1b & IL-18 Release", BasicShapeKind::RoundedBox, 98.0, 30.0, 62.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_box(&mut doc, "inf_gsdmd", "GSDMD-N Lytic Pyroptosis Pore", BasicShapeKind::RoundedBox, 98.0, 68.0, 62.0, 16.0, "#E76F51", "#7F1D1D", "#FFFFFF");
+    add_conn(&mut doc, "inf_c1", "inf_prime", AnchorPort::Bottom, "inf_nlrp3", AnchorPort::Top, Some("Pro-IL-1b"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "inf_c2", "inf_nlrp3", AnchorPort::Right, "inf_il1b", AnchorPort::Left, Some("Cleavage"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "inf_c3", "inf_nlrp3", AnchorPort::Right, "inf_gsdmd", AnchorPort::Left, Some("Cleavage"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_viral_entry_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Enveloped Virus Entry & Budding", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "vir_title", "Viral Entry & Replication ", "Receptor Binding, Fusion & Budding");
+    let mem = BezierPath { segments: vec![CubicSegment::new(PointMm::new(14.0, 44.0), PointMm::new(66.0, 38.0), PointMm::new(116.0, 50.0), PointMm::new(166.0, 44.0))], closed: false };
+    let rec = snap_protein_on_path("vir_rec", "Host Receptor", ProteinKind::Gpcr, "vir_mem", &mem, 0.28, "#2A9D8F", "#1D3557");
+    doc.add_node("board_1", SceneNode::Membrane(MembraneNode { id: "vir_mem".to_string(), path: mem, style: BilayerStyle::default() }));
+    doc.add_node("board_1", SceneNode::Protein(rec));
+    add_box(&mut doc, "vir_endo", "Endosomal Uncoating", BasicShapeKind::Ellipse, 32.0, 74.0, 44.0, 22.0, "#FEF3C7", "#B45309", "#78350F");
+    add_box(&mut doc, "vir_rep", "RdRp Replication & Assembly", BasicShapeKind::RoundedBox, 100.0, 74.0, 62.0, 20.0, "#457B9D", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "vir_c1", "vir_rec", AnchorPort::Bottom, "vir_endo", AnchorPort::Top, Some("Fusion"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "vir_c2", "vir_endo", AnchorPort::Right, "vir_rep", AnchorPort::Left, Some("vRNA"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_gut_brain_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("Gut-Brain Microbiome Axis", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "gb_title", "Gut-Brain Microbiome Axis ", "Microbial SCFAs & Vagal Signaling");
+    doc.add_node(
+        "board_1",
+        SceneNode::ParametricBrush(ParametricBrushNode {
+            id: "gb_epithelium".to_string(),
+            name: "Intestinal Epithelium".to_string(),
+            kind: BrushKind::CellLayer,
+            path: BezierPath {
+                segments: vec![CubicSegment::new(PointMm::new(14.0, 78.0), PointMm::new(42.0, 74.0), PointMm::new(72.0, 82.0), PointMm::new(98.0, 78.0))],
+                closed: false,
+            },
+            style: ParametricBrushStyle::for_kind(BrushKind::CellLayer),
+        }),
+    );
+    add_box(&mut doc, "gb_micro", "Commensal Microbiota (SCFAs)", BasicShapeKind::RoundedBox, 14.0, 32.0, 64.0, 18.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "gb_cns", "CNS Microglia & Vagal Tone", BasicShapeKind::Ellipse, 112.0, 34.0, 58.0, 36.0, "#E0E7FF", "#4338CA", "#1E1B4B");
+    add_conn(&mut doc, "gb_c1", "gb_micro", AnchorPort::Right, "gb_cns", AnchorPort::Left, Some("Butyrate / Vagus"), false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_organoid_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("iPSC to 3D Organoid Differentiation", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "org_title", "3D Organoid Differentiation ", "iPSC Expansion to Mature Organoids");
+    add_box(&mut doc, "org_1", "Day 0: Human iPSCs", BasicShapeKind::RoundedBox, 10.0, 44.0, 36.0, 18.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "org_2", "Day 5: Patterning", BasicShapeKind::RoundedBox, 56.0, 44.0, 36.0, 18.0, "#FEF3C7", "#B45309", "#78350F");
+    add_box(&mut doc, "org_3", "Day 14: Matrigel 3D", BasicShapeKind::RoundedBox, 102.0, 44.0, 36.0, 18.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "org_4", "Day 45: Organoid", BasicShapeKind::Ellipse, 146.0, 38.0, 28.0, 28.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "org_c1", "org_1", AnchorPort::Right, "org_2", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "org_c2", "org_2", AnchorPort::Right, "org_3", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "org_c3", "org_3", AnchorPort::Right, "org_4", AnchorPort::Left, None, false, ArrowheadKind::ActivationArrow, None);
+    doc
+}
+
+fn build_epigenetics_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("ChIP-Seq & ATAC-Seq Epigenetics", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "epi_title", "Chromatin Profiling ", "ATAC-Seq Accessibility vs ChIP-Seq");
+    doc.add_node(
+        "board_1",
+        SceneNode::ParametricBrush(ParametricBrushNode {
+            id: "epi_dna".to_string(),
+            name: "Chromatin DNA".to_string(),
+            kind: BrushKind::DnaDoubleHelix,
+            path: BezierPath {
+                segments: vec![CubicSegment::new(PointMm::new(14.0, 34.0), PointMm::new(52.0, 28.0), PointMm::new(92.0, 40.0), PointMm::new(130.0, 34.0))],
+                closed: false,
+            },
+            style: ParametricBrushStyle::for_kind(BrushKind::DnaDoubleHelix),
+        }),
+    );
+    add_box(&mut doc, "epi_atac", "ATAC-Seq (Tn5 Tagmentation)", BasicShapeKind::RoundedBox, 14.0, 62.0, 56.0, 16.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "epi_chip", "ChIP-Seq (H3K27ac Pulldown)", BasicShapeKind::RoundedBox, 14.0, 88.0, 56.0, 16.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_simple_table(&mut doc, "epi_tbl", 92.0, 62.0, vec![28.0, 24.0, 24.0], &["Motif", "Fold Enr.", "q-val"], &[&["CTCF", "6.4x", "1e-42"], &["AP-1", "4.1x", "2e-19"]]);
+    doc
+}
+
+fn build_pkpd_template() -> BiofigDocument {
+    let mut doc = BiofigDocument::new("PK/PD Exposure-Response Cascade", JournalPreset::NatureDoubleCol);
+    add_title(&mut doc, "pk_title", "Translational PK/PD Model ", "Dose → Exposure → Target Occupancy → Efficacy");
+    add_box(&mut doc, "pk_dose", "Oral / IV Dose", BasicShapeKind::RoundedBox, 10.0, 46.0, 32.0, 16.0, "#E0E7FF", "#4338CA", "#1E1B4B");
+    add_box(&mut doc, "pk_conc", "Free Plasma Cmax / AUC", BasicShapeKind::RoundedBox, 52.0, 46.0, 38.0, 16.0, "#DBEAFE", "#1D4ED8", "#1E3A8A");
+    add_box(&mut doc, "pk_ro", "Receptor Occupancy (%)", BasicShapeKind::RoundedBox, 100.0, 46.0, 36.0, 16.0, "#CCFBF1", "#0F766E", "#134E4A");
+    add_box(&mut doc, "pk_pd", "Biomarker PD", BasicShapeKind::RoundedBox, 144.0, 46.0, 28.0, 16.0, "#2A9D8F", "#1D3557", "#FFFFFF");
+    add_conn(&mut doc, "pk_c1", "pk_dose", AnchorPort::Right, "pk_conc", AnchorPort::Left, Some("PK"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "pk_c2", "pk_conc", AnchorPort::Right, "pk_ro", AnchorPort::Left, Some("Kd"), false, ArrowheadKind::ActivationArrow, None);
+    add_conn(&mut doc, "pk_c3", "pk_ro", AnchorPort::Right, "pk_pd", AnchorPort::Left, Some("EC50"), false, ArrowheadKind::ActivationArrow, None);
     doc
 }
