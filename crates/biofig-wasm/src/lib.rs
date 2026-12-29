@@ -6,11 +6,11 @@ use biofig_core::{
     PlotNode, PointMm, PosterOrientation, PosterSizePreset, RectMm, RoutedConnector,
     SCIENTIFIC_SYMBOLS, SceneNode, SceneState, SlideAspectRatio, SnapConfig, TransmembraneProtein,
     apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
-    build_slide_deck_document, builtin_brand_kits, expand_search_terms, fit_freehand_bezier,
-    generate_bilayer, generate_brush_geometry, list_pathway_templates,
-    move_membrane_control_point_in_doc, move_path_control_point_in_doc,
-    move_protein_with_snap_in_doc, render_document_to_svg, route_connector, run_preflight,
-    suggest_matching_templates,
+    build_slide_deck_document, builtin_brand_kits, expand_search_terms,
+    export_nodes_to_standalone_svg, extract_named_groups, fit_freehand_bezier, generate_bilayer,
+    generate_brush_geometry, list_pathway_templates, move_membrane_control_point_in_doc,
+    move_path_control_point_in_doc, move_protein_with_snap_in_doc, render_document_to_svg,
+    route_connector, run_preflight, suggest_matching_templates,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -999,6 +999,30 @@ impl WasmBiofigEditor {
             bounds,
         };
         to_js(&frame)
+    }
+
+    pub fn list_icon_named_groups(&self, node_id: &str) -> Result<JsValue, JsValue> {
+        let groups: Vec<String> = self
+            .session
+            .document
+            .find_node(node_id)
+            .and_then(|node| match node {
+                SceneNode::Icon(icon) => self
+                    .session
+                    .document
+                    .assets
+                    .get(&icon.asset_ref)
+                    .map(|asset| extract_named_groups(&asset.svg_inline)),
+                _ => None,
+            })
+            .unwrap_or_default();
+        to_js(&groups)
+    }
+
+    pub fn export_selection_svg(&self, node_ids_js: JsValue) -> Result<Option<String>, JsValue> {
+        let node_ids: Vec<String> = serde_wasm_bindgen::from_value(node_ids_js)
+            .map_err(|err| JsValue::from_str(&err.to_string()))?;
+        Ok(export_nodes_to_standalone_svg(&self.session.document, &node_ids))
     }
 }
 

@@ -205,14 +205,42 @@ export async function fetchRemoteStructure(
   throw new Error(lastError);
 }
 
+const CUSTOM_LAB_ICONS_KEY = 'sciplate_custom_lab_icons_v1';
+
+export function loadCustomLabIcons(): IconRecord[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_LAB_ICONS_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as IconRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomLabIcon(record: IconRecord): IconRecord[] {
+  const existing = loadCustomLabIcons().filter((item) => item.id !== record.id);
+  const next = [record, ...existing].slice(0, 80);
+  try {
+    window.localStorage.setItem(CUSTOM_LAB_ICONS_KEY, JSON.stringify(next));
+  } catch {
+    void 0;
+  }
+  return next;
+}
+
 export async function searchNativeIcons(
   query: string,
   policy: LicensePolicy,
   limit = 40,
   expandedGroups?: string[][]
 ): Promise<IconRecord[]> {
+  const customIcons = loadCustomLabIcons();
   if (!isTauriRuntime()) {
-    const pack = await loadBrowserStarterPack();
+    const starter = await loadBrowserStarterPack();
+    const pack = [...customIcons, ...starter];
     const rawTrimmed = query.trim().toLowerCase();
     const tokens = rawTrimmed.split(/\s+/).filter((t) => t.length > 0);
     const groups =
@@ -269,7 +297,12 @@ export async function searchNativeIcons(
     scored.sort((a, b) => b.score - a.score || a.icon.name.localeCompare(b.icon.name));
     return scored.slice(0, limit).map((item) => item.icon);
   }
-  return invoke<IconRecord[]>('search_icons', { query, policy, limit });
+  const nativeHits = await invoke<IconRecord[]>('search_icons', { query, policy, limit });
+  const qLower = query.trim().toLowerCase();
+  const customMatches = customIcons.filter(
+    (item) => qLower.length === 0 || item.name.toLowerCase().includes(qLower)
+  );
+  return [...customMatches, ...nativeHits].slice(0, limit);
 }
 
 export async function exportNativeFigure(

@@ -51,6 +51,7 @@ import {
   pickExportFolderPath,
   pickOpenBiofigPath,
   pickSaveBiofigPath,
+  saveCustomLabIcon,
   saveNativeBiofig,
   searchNativeIcons,
   subscribeLiveFileReload,
@@ -98,6 +99,7 @@ import type {
   PlotNode,
   PointMm,
   PreflightReport,
+  ProteinState,
   RectMm,
   RichTextNode,
   SceneNode,
@@ -2232,6 +2234,81 @@ export function App() {
     );
   };
 
+  const applyGroupPartOverride = (
+    icon: IconNode,
+    groupId: string,
+    fillColor: string | null,
+    visible: boolean
+  ) => {
+    execute(
+      {
+        command: 'set_sub_icon_group_override',
+        node_id: icon.id,
+        group_id: groupId,
+        override_spec: {
+          fill_color: fillColor,
+          stroke_color: null,
+          visible,
+          translate_x_mm: 0,
+          translate_y_mm: 0,
+          scale: 1,
+        },
+      },
+      visible
+        ? `Updated sub-part "${groupId}" on ${icon.name}`
+        : `Hidden sub-part "${groupId}" on ${icon.name}`
+    );
+  };
+
+  const handleSaveSelectionAsLabIcon = () => {
+    const editor = editorRef.current;
+    if (!editor || !doc || selectedIds.length === 0) {
+      return;
+    }
+    const svg = editor.export_selection_svg(selectedIds);
+    if (!svg) {
+      setStatusMessage('Unable to export selection as lab icon');
+      return;
+    }
+    const id = nextId('lab_icon');
+    const baseName =
+      selectedIds.length === 1 && selectedNode
+        ? `Lab ${selectedNode.id}`
+        : `Lab Complex (${selectedIds.length})`;
+    const record: IconRecord = {
+      id,
+      name: baseName,
+      category: 'Lab Original',
+      author: 'Own Lab',
+      source: 'Custom Lab Library',
+      spdx: 'CC0-1.0',
+      url: null,
+      sha256: id,
+      svg_inline: svg,
+      aliases: 'custom lab original reusable component',
+      quality_score: 96,
+    };
+    saveCustomLabIcon(record);
+    const expandedGroups =
+      ready && iconQuery.trim().length > 0
+        ? (expand_bio_search_terms(iconQuery) as string[][])
+        : undefined;
+    searchNativeIcons(iconQuery, doc.meta.license_policy, 24, expandedGroups).then(setIcons);
+    setStatusMessage(`Saved reusable Lab Icon "${baseName}" (CC0-1.0)`);
+  };
+
+  const selectedIconNamedGroups = useMemo(() => {
+    const editor = editorRef.current;
+    if (!editor || !selectedNode || selectedNode.node_type !== 'icon') {
+      return [] as string[];
+    }
+    try {
+      return editor.list_icon_named_groups(selectedNode.id) as string[];
+    } catch {
+      return [] as string[];
+    }
+  }, [doc, selectedNode]);
+
   const selectRailTab = (tab: LeftTab) => {
     setLeftTab(tab);
     setLeftDrawerOpen(true);
@@ -2935,21 +3012,50 @@ export function App() {
                   </div>
 
                   {doc && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const mem = doc.nodes.find((n) => n.node_type === 'membrane');
-                        if (mem) {
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        data-testid="btn-add-vesicle"
+                        onClick={() => {
+                          const id = nextId('vesicle');
+                          const board = activeBoard ?? doc.artboards[0];
                           execute(
-                            { command: 'explode_membrane', membrane_id: mem.id },
-                            `Exploded ${mem.id} into static vector lipids`
+                            {
+                              command: 'add_closed_vesicle',
+                              artboard_id: board?.id ?? 'board_1',
+                              id,
+                              center: {
+                                x: (board?.width_mm ?? 180) * 0.52,
+                                y: (board?.height_mm ?? 120) * 0.54,
+                              },
+                              rx_mm: 24,
+                              ry_mm: 18,
+                              style: null,
+                            },
+                            `Added closed bilayer vesicle / cell (${id})`
                           );
-                        }
-                      }}
-                      className="w-full rounded-lg border border-amber-300 bg-amber-50 py-1.5 font-medium text-amber-800 transition hover:bg-amber-100"
-                    >
-                      Explode Active Bilayer
-                    </button>
+                          setSelectedIds([id]);
+                        }}
+                        className="w-full rounded-lg border border-[#1A73E8]/35 bg-[#E8F1FD] py-1.5 font-semibold text-[#1A73E8] transition hover:bg-[#D8E8FC]"
+                      >
+                        + Closed Vesicle / Cell / LNP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mem = doc.nodes.find((n) => n.node_type === 'membrane');
+                          if (mem) {
+                            execute(
+                              { command: 'explode_membrane', membrane_id: mem.id },
+                              `Exploded ${mem.id} into static vector lipids`
+                            );
+                          }
+                        }}
+                        className="w-full rounded-lg border border-amber-300 bg-amber-50 py-1.5 font-medium text-amber-800 transition hover:bg-amber-100"
+                      >
+                        Explode Active Bilayer
+                      </button>
+                    </div>
                   )}
 
                   <div className="rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5 text-[10px] leading-relaxed text-[#64748B]">
@@ -3586,19 +3692,30 @@ export function App() {
                           ? `${selectedIds.length} nodes selected`
                           : selectedNode.id}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          execute(
-                            { command: 'remove_nodes', node_ids: selectedIds },
-                            `Removed ${selectedIds.join(', ')}`
-                          );
-                          setSelectedIds([]);
-                        }}
-                        className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-[#D93025] hover:bg-rose-100"
-                      >
-                        Delete
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid="btn-save-lab-icon"
+                          title="Bake selection into reusable Lab Icon (CC0-1.0)"
+                          onClick={handleSaveSelectionAsLabIcon}
+                          className="rounded-md border border-[#1A73E8]/35 bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-semibold text-[#1A73E8] hover:bg-[#D8E8FC]"
+                        >
+                          Save Icon
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            execute(
+                              { command: 'remove_nodes', node_ids: selectedIds },
+                              `Removed ${selectedIds.join(', ')}`
+                            );
+                            setSelectedIds([]);
+                          }}
+                          className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-[#D93025] hover:bg-rose-100"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
 
                     {selectedIds.length >= 2 && (
@@ -3725,8 +3842,188 @@ export function App() {
                       </div>
                     )}
 
+                    {selectedNode.node_type === 'protein' && (
+                      <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5 text-[11px]">
+                        <div className="font-semibold text-[#334155]">
+                          Biological State ({selectedNode.kind.replace(/_/g, ' ')})
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(selectedNode.kind === 'ion_channel'
+                            ? ([
+                                ['channel_open', 'Open (Flux)'],
+                                ['channel_closed', 'Closed Gate'],
+                                ['channel_blocked', 'Blocked'],
+                                ['inactive', 'Resting'],
+                              ] as Array<[ProteinState, string]>)
+                            : ([
+                                ['inactive', 'Inactive'],
+                                ['ligand_bound', 'Ligand-Bound'],
+                                ['phosphorylated', 'Phospho (P)'],
+                                ['dimerized', 'Dimerized'],
+                              ] as Array<[ProteinState, string]>)
+                          ).map(([st, label]) => {
+                            const current = selectedNode.state ?? 'inactive';
+                            return (
+                              <button
+                                key={st}
+                                type="button"
+                                data-testid={`protein-state-${st}`}
+                                onClick={() =>
+                                  execute(
+                                    {
+                                      command: 'replace_node',
+                                      node: { ...selectedNode, state: st },
+                                    },
+                                    `Set ${selectedNode.id} state to ${label}`
+                                  )
+                                }
+                                className={`rounded-lg border px-2 py-1 text-[10px] font-medium transition ${
+                                  current === st
+                                    ? 'border-[#1A73E8] bg-[#E8F1FD] text-[#1A73E8]'
+                                    : 'border-[#E2E7EF] bg-white text-[#475569] hover:bg-[#F7F8FA]'
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedNode.node_type === 'parametric_brush' &&
+                      selectedNode.kind === 'dna_double_helix' && (
+                        <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5 text-[11px]">
+                          <div className="font-semibold text-[#334155]">
+                            Nucleic Acid Controls
+                          </div>
+                          <label className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]">
+                            <span>Single-Stranded (ssDNA)</span>
+                            <input
+                              type="checkbox"
+                              data-testid="toggle-dna-ss"
+                              checked={Boolean(selectedNode.style.single_stranded)}
+                              onChange={(e) =>
+                                execute(
+                                  {
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      style: {
+                                        ...selectedNode.style,
+                                        single_stranded: e.target.checked,
+                                      },
+                                    },
+                                  },
+                                  e.target.checked
+                                    ? 'Switched helix to single-stranded'
+                                    : 'Switched helix to double-stranded'
+                                )
+                              }
+                            />
+                          </label>
+                          <label className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]">
+                            <span>Show 5&apos; / 3&apos; Polarity</span>
+                            <input
+                              type="checkbox"
+                              data-testid="toggle-dna-polarity"
+                              checked={Boolean(selectedNode.style.show_polarity_labels)}
+                              onChange={(e) =>
+                                execute(
+                                  {
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      style: {
+                                        ...selectedNode.style,
+                                        show_polarity_labels: e.target.checked,
+                                      },
+                                    },
+                                  },
+                                  'Toggled DNA 5\'/3\' polarity markers'
+                                )
+                              }
+                            />
+                          </label>
+                          <label className="flex items-center justify-between rounded-lg border border-[#E2E7EF] bg-white px-2 py-1 text-[#334155]">
+                            <span>Cas9 Cleavage Site</span>
+                            <input
+                              type="checkbox"
+                              data-testid="toggle-dna-cleavage"
+                              checked={typeof selectedNode.style.cleavage_fraction === 'number'}
+                              onChange={(e) =>
+                                execute(
+                                  {
+                                    command: 'replace_node',
+                                    node: {
+                                      ...selectedNode,
+                                      style: {
+                                        ...selectedNode.style,
+                                        cleavage_fraction: e.target.checked ? 0.5 : null,
+                                      },
+                                    },
+                                  },
+                                  e.target.checked
+                                    ? 'Enabled CRISPR cleavage site marker'
+                                    : 'Cleared CRISPR cleavage marker'
+                                )
+                              }
+                            />
+                          </label>
+                        </div>
+                      )}
+
                     {selectedNode.node_type === 'icon' && (
                       <div className="space-y-2 border-t border-[#E2E7EF] pt-2.5">
+                        {selectedIconNamedGroups.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-semibold text-[#334155]">
+                              Named Sub-Parts ({selectedIconNamedGroups.length})
+                            </div>
+                            <div className="space-y-1">
+                              {selectedIconNamedGroups.map((gid) => {
+                                const spec = selectedNode.group_overrides[gid];
+                                const isVisible = spec ? spec.visible : true;
+                                return (
+                                  <div
+                                    key={gid}
+                                    data-testid={`subpart-${gid}`}
+                                    className="flex items-center justify-between gap-1.5 rounded-lg border border-[#E2E7EF] bg-white px-2 py-1"
+                                  >
+                                    <label className="flex min-w-0 flex-1 items-center gap-1.5 text-[10px] text-[#334155]">
+                                      <input
+                                        type="checkbox"
+                                        checked={isVisible}
+                                        onChange={(e) =>
+                                          applyGroupPartOverride(
+                                            selectedNode,
+                                            gid,
+                                            spec?.fill_color ?? null,
+                                            e.target.checked
+                                          )
+                                        }
+                                      />
+                                      <span className="truncate">{gid}</span>
+                                    </label>
+                                    <input
+                                      type="color"
+                                      defaultValue={spec?.fill_color ?? '#2a9d8f'}
+                                      onChange={(e) =>
+                                        applyGroupPartOverride(
+                                          selectedNode,
+                                          gid,
+                                          e.target.value,
+                                          isVisible
+                                        )
+                                      }
+                                      className="h-4 w-5 border-0 bg-transparent"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                         <div className="text-[11px] font-semibold text-[#334155]">
                           Sub-Icon Color-Role Isolation
                         </div>

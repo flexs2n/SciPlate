@@ -712,6 +712,8 @@ function drawParametricBrush(
         strand_a: PointMm[];
         strand_b: PointMm[];
         rungs: Array<{ start: PointMm; end: PointMm; color: string }>;
+        cleavage_point?: PointMm | null;
+        cleavage_normal?: PointMm | null;
       }
     | {
         geometry_kind: 'beads';
@@ -756,7 +758,53 @@ function drawParametricBrush(
       ctx.stroke();
     }
     strokePolyline(ctx, geom.strand_a, node.style.primary_color, 0.72);
-    strokePolyline(ctx, geom.strand_b, node.style.secondary_color, 0.72);
+    if (geom.strand_b.length > 1) {
+      strokePolyline(ctx, geom.strand_b, node.style.secondary_color, 0.72);
+    }
+    if (node.style.show_polarity_labels && geom.strand_a.length > 1) {
+      const a0 = geom.strand_a[0];
+      const a1 = geom.strand_a[geom.strand_a.length - 1];
+      ctx.save();
+      ctx.font = '700 2.4px "Liberation Sans", sans-serif';
+      ctx.fillStyle = node.style.primary_color;
+      ctx.textAlign = 'left';
+      ctx.fillText("5'", a0.x - 2.6, a0.y - 1.2);
+      ctx.fillText("3'", a1.x + 1.0, a1.y - 1.2);
+      if (geom.strand_b.length > 1) {
+        const b0 = geom.strand_b[0];
+        const b1 = geom.strand_b[geom.strand_b.length - 1];
+        ctx.fillStyle = node.style.secondary_color;
+        ctx.fillText("3'", b0.x - 2.6, b0.y + 3.0);
+        ctx.fillText("5'", b1.x + 1.0, b1.y + 3.0);
+      }
+      ctx.restore();
+    }
+    if (geom.cleavage_point && geom.cleavage_normal) {
+      const off = node.style.amplitude_mm + 2.4;
+      const topX = geom.cleavage_point.x + geom.cleavage_normal.x * off;
+      const topY = geom.cleavage_point.y + geom.cleavage_normal.y * off;
+      const botX = geom.cleavage_point.x - geom.cleavage_normal.x * off;
+      const botY = geom.cleavage_point.y - geom.cleavage_normal.y * off;
+      ctx.save();
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 0.42;
+      ctx.setLineDash([1.0, 0.8]);
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(botX, botY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#DC2626';
+      for (const [cx, cy] of [
+        [topX, topY],
+        [botX, botY],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   } else if (geom.geometry_kind === 'beads') {
     strokePolyline(ctx, geom.backbone, node.style.stroke_color, 0.35);
     for (const bead of geom.beads) {
@@ -1018,8 +1066,14 @@ function drawProtein(ctx: CanvasRenderingContext2D, protein: ProteinNode): void 
     }
   } else if (protein.kind === 'ion_channel') {
     const lobeW = halfW * 0.72;
+    const shift =
+      protein.state === 'channel_open'
+        ? halfW * 0.18
+        : protein.state === 'channel_closed'
+          ? -halfW * 0.14
+          : 0;
     ctx.beginPath();
-    ctx.roundRect(-halfW, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
+    ctx.roundRect(-halfW - shift, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
     ctx.fillStyle = protein.fill_color;
     ctx.fill();
     ctx.strokeStyle = '#1D3557';
@@ -1027,10 +1081,40 @@ function drawProtein(ctx: CanvasRenderingContext2D, protein: ProteinNode): void 
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.roundRect(halfW - lobeW, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
+    ctx.roundRect(halfW - lobeW + shift, -halfH * 0.9, lobeW, halfH * 1.8, lobeW * 0.45);
     ctx.fillStyle = protein.accent_color;
     ctx.fill();
     ctx.stroke();
+
+    if (protein.state === 'channel_open') {
+      for (const dy of [-halfH * 0.6, 0, halfH * 0.6]) {
+        ctx.beginPath();
+        ctx.arc(0, dy, 1.05, 0, Math.PI * 2);
+        ctx.fillStyle = '#0EA5E9';
+        ctx.fill();
+        ctx.strokeStyle = '#0369A1';
+        ctx.lineWidth = 0.22;
+        ctx.stroke();
+      }
+    } else if (protein.state === 'channel_closed') {
+      ctx.beginPath();
+      ctx.moveTo(-halfW * 0.25, 0);
+      ctx.lineTo(halfW * 0.25, 0);
+      ctx.strokeStyle = '#1D3557';
+      ctx.lineWidth = 0.55;
+      ctx.stroke();
+    } else if (protein.state === 'channel_blocked') {
+      ctx.beginPath();
+      ctx.moveTo(-1.8, -halfH * 0.85);
+      ctx.lineTo(1.8, -halfH * 0.85);
+      ctx.lineTo(0, -halfH * 0.15);
+      ctx.closePath();
+      ctx.fillStyle = '#DC2626';
+      ctx.fill();
+      ctx.strokeStyle = '#7F1D1D';
+      ctx.lineWidth = 0.24;
+      ctx.stroke();
+    }
   } else {
     for (const side of [-1, 1]) {
       const x = side * halfW * 0.42;
@@ -1047,6 +1131,41 @@ function drawProtein(ctx: CanvasRenderingContext2D, protein: ProteinNode): void 
       ctx.fill();
       ctx.stroke();
     }
+  }
+
+  if (protein.state === 'ligand_bound' || protein.state === 'phosphorylated') {
+    ctx.beginPath();
+    ctx.arc(0, -halfH * 0.96, 1.9, 0, Math.PI * 2);
+    ctx.fillStyle = '#F59E0B';
+    ctx.fill();
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = 0.26;
+    ctx.stroke();
+  }
+  if (protein.state === 'phosphorylated') {
+    for (const side of [-1, 1]) {
+      const px = side * halfW * 0.45;
+      const py = halfH * 0.95;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.75, 0, Math.PI * 2);
+      ctx.fillStyle = '#FDE047';
+      ctx.fill();
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = 0.25;
+      ctx.stroke();
+      ctx.font = '700 2.1px "Liberation Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#78350F';
+      ctx.fillText('P', px, py + 0.7);
+    }
+  } else if (protein.state === 'dimerized') {
+    ctx.beginPath();
+    ctx.roundRect(-halfW * 0.72, -halfH * 0.88, halfW * 1.44, 1.4, 0.7);
+    ctx.fillStyle = '#2A9D8F';
+    ctx.fill();
+    ctx.strokeStyle = '#1D3557';
+    ctx.lineWidth = 0.24;
+    ctx.stroke();
   }
   ctx.restore();
 

@@ -360,4 +360,35 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
       'Loaded template: Tumor Microenvironment (TME)'
     );
   });
+
+  test('supports stateful receptors/channels, closed vesicle generator, DNA markers, named sub-parts, and Save as Lab Icon', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: /gpcr_1/ }).click();
+    await page.getByTestId('protein-state-phosphorylated').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Phospho (P)');
+
+    await page.getByRole('button', { name: /channel_1/ }).click();
+    await page.getByTestId('protein-state-channel_blocked').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Blocked');
+
+    await page.getByRole('button', { name: /dna_1/ }).click();
+    await page.getByTestId('toggle-dna-polarity').check();
+    await page.getByTestId('toggle-dna-cleavage').check();
+    await expect(page.getByTestId('status-bar')).toContainText('CRISPR cleavage site marker');
+
+    await page.getByRole('button', { name: 'brushes', exact: true }).click();
+    await page.getByTestId('btn-add-vesicle').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Added closed bilayer vesicle');
+
+    await page.getByRole('button', { name: 'icons', exact: true }).click();
+    await page.getByPlaceholder(/FTS5 search icons/).fill('Mitochondrion');
+    await page.getByRole('button', { name: /Mitochondrion/ }).first().click();
+    await expect(page.getByTestId('subpart-cristae')).toBeVisible();
+    await page.getByTestId('subpart-cristae').locator('input[type="checkbox"]').uncheck();
+    await expect(page.getByTestId('status-bar')).toContainText('Hidden sub-part "cristae"');
+
+    await page.getByTestId('btn-save-lab-icon').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Saved reusable Lab Icon');
+  });
 });

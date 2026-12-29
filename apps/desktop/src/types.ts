@@ -59,6 +59,9 @@ export interface ParametricBrushStyle {
   wavelength_mm: number;
   radius_mm: number;
   spacing_mm: number;
+  single_stranded?: boolean;
+  show_polarity_labels?: boolean;
+  cleavage_fraction?: number | null;
 }
 
 export interface ParametricBrushNode {
@@ -71,6 +74,15 @@ export interface ParametricBrushNode {
 }
 
 export type ProteinKind = 'gpcr' | 'ion_channel' | 'receptor_tyrosine_kinase';
+
+export type ProteinState =
+  | 'inactive'
+  | 'ligand_bound'
+  | 'phosphorylated'
+  | 'dimerized'
+  | 'channel_open'
+  | 'channel_closed'
+  | 'channel_blocked';
 
 export interface ProteinNode {
   node_type: 'protein';
@@ -86,6 +98,7 @@ export interface ProteinNode {
   snapped_arc_length: number | null;
   fill_color: string;
   accent_color: string;
+  state?: ProteinState;
 }
 
 export interface SubIconOverride {
