@@ -11,6 +11,7 @@ import initWasm, {
   parse_graph_prism,
   parse_graph_pzfx,
   parse_graph_xlsx,
+  render_template_thumbnail,
   scientific_symbols,
   suggest_templates_for_query,
 } from './wasm/biofig_wasm';
@@ -193,6 +194,10 @@ export function App() {
   const [inlineTableEdit, setInlineTableEdit] = useState<InlineTableCellEditState | null>(null);
   const [templateCategory, setTemplateCategory] = useState<string>('All');
   const [templateQuery, setTemplateQuery] = useState<string>('');
+  const [templateThumbs, setTemplateThumbs] = useState<Record<string, string>>({});
+  const [selectionAnchorPx, setSelectionAnchorPx] = useState<{ left: number; top: number } | null>(
+    null
+  );
   const [connectorArrow, setConnectorArrow] = useState<
     'activation_arrow' | 'inhibition_t_bar' | 'open_arrow'
   >('activation_arrow');
@@ -394,6 +399,41 @@ export function App() {
 
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
+      const activeSel = overrideSelected ?? selectedIds;
+      if (activeSel.length > 0 && rect.width > 80 && rect.height > 80) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        for (const sid of activeSel) {
+          const b = frame.bounds[sid];
+          if (!b) {
+            continue;
+          }
+          minX = Math.min(minX, b.x);
+          minY = Math.min(minY, b.y);
+          maxX = Math.max(maxX, b.x + b.width);
+        }
+        if (Number.isFinite(minX) && Number.isFinite(minY)) {
+          const anchor = artboardMmToCanvasPx(
+            { x: (minX + maxX) * 0.5, y: minY },
+            rect.width,
+            rect.height,
+            nextDoc,
+            resolvedBoardId,
+            overrideZoom ?? zoom,
+            activePan
+          );
+          setSelectionAnchorPx({
+            left: Math.max(150, Math.min(rect.width - 150, anchor.x)),
+            top: Math.max(30, Math.min(rect.height - 54, anchor.y - 42)),
+          });
+        } else {
+          setSelectionAnchorPx(null);
+        }
+      } else {
+        setSelectionAnchorPx(null);
+      }
+
       const w = Math.max(1, Math.round(rect.width * dpr));
       const h = Math.max(1, Math.round(rect.height * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -2309,6 +2349,73 @@ export function App() {
     }
   }, [doc, selectedNode]);
 
+  const filteredTemplates = useMemo(() => {
+    const q = templateQuery.trim().toLowerCase();
+    return templates.filter((tpl) => {
+      const catOk = templateCategory === 'All' || tpl.category === templateCategory;
+      const qOk =
+        q.length === 0 ||
+        `${tpl.name} ${tpl.category} ${tpl.description}`.toLowerCase().includes(q);
+      return catOk && qOk;
+    });
+  }, [templateCategory, templateQuery, templates]);
+
+  useEffect(() => {
+    if (!ready || leftTab !== 'templates') {
+      return;
+    }
+    const missing = filteredTemplates.filter((tpl) => !templateThumbs[tpl.id]).slice(0, 12);
+    if (missing.length === 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const updates: Record<string, string> = {};
+      for (const tpl of missing) {
+        try {
+          updates[tpl.id] = render_template_thumbnail(tpl.id);
+        } catch {
+          void 0;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setTemplateThumbs((prev) => ({ ...prev, ...updates }));
+      }
+    }, 16);
+    return () => window.clearTimeout(timer);
+  }, [filteredTemplates, leftTab, ready, templateThumbs]);
+
+  const applyQuickColor = (hex: string) => {
+    if (!selectedNode) {
+      return;
+    }
+    if (selectedNode.node_type === 'shape') {
+      execute(
+        { command: 'replace_node', node: { ...selectedNode, fill_color: hex } },
+        `Recolored ${selectedNode.id} to ${hex}`
+      );
+    } else if (selectedNode.node_type === 'protein') {
+      execute(
+        { command: 'replace_node', node: { ...selectedNode, fill_color: hex } },
+        `Recolored ${selectedNode.id} to ${hex}`
+      );
+    } else if (selectedNode.node_type === 'vector_path') {
+      execute(
+        { command: 'replace_node', node: { ...selectedNode, stroke_color: hex } },
+        `Recolored ${selectedNode.id} to ${hex}`
+      );
+    } else if (selectedNode.node_type === 'rich_text') {
+      execute(
+        { command: 'replace_node', node: { ...selectedNode, default_color: hex } },
+        `Recolored ${selectedNode.id} to ${hex}`
+      );
+    } else if (selectedNode.node_type === 'curved_text') {
+      execute(
+        { command: 'replace_node', node: { ...selectedNode, color: hex } },
+        `Recolored ${selectedNode.id} to ${hex}`
+      );
+    }
+  };
+
   const selectRailTab = (tab: LeftTab) => {
     setLeftTab(tab);
     setLeftDrawerOpen(true);
@@ -3098,43 +3205,47 @@ export function App() {
                         )
                       )}
                     </div>
-                    <div className="space-y-1.5">
-                      {templates
-                        .filter((tpl) => {
-                          const catOk =
-                            templateCategory === 'All' || tpl.category === templateCategory;
-                          const q = templateQuery.trim().toLowerCase();
-                          const qOk =
-                            q.length === 0 ||
-                            `${tpl.name} ${tpl.category} ${tpl.description}`
-                              .toLowerCase()
-                              .includes(q);
-                          return catOk && qOk;
-                        })
-                        .map((tpl) => (
+                    <div className="grid grid-cols-2 gap-2">
+                      {filteredTemplates.map((tpl) => {
+                        const thumbSvg = templateThumbs[tpl.id];
+                        return (
                           <button
                             key={tpl.id}
                             type="button"
                             data-testid={`tpl-${tpl.id}`}
+                            title={tpl.description}
                             onClick={() => {
                               editorRef.current?.load_template(tpl.id);
                               setSelectedIds([]);
                               setStatusMessage(`Loaded template: ${tpl.name}`);
                               refreshView(tool, []);
                             }}
-                            className="w-full rounded-xl border border-[#E2E7EF] bg-white p-2.5 text-left transition hover:border-[#1A73E8] hover:shadow-xs"
+                            className="group flex flex-col overflow-hidden rounded-xl border border-[#E2E7EF] bg-white text-left transition hover:border-[#1A73E8] hover:shadow-sm"
                           >
-                            <div className="flex items-center justify-between gap-1">
-                              <span className="font-semibold text-[#111827]">{tpl.name}</span>
-                              <span className="shrink-0 rounded-full bg-[#E8F1FD] px-1.5 py-0.5 text-[9px] font-medium text-[#1A73E8]">
+                            <div className="flex aspect-[183/130] w-full items-center justify-center border-b border-[#EEF2F6] bg-[#FAFBFD] p-1">
+                              {thumbSvg ? (
+                                <img
+                                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(thumbSvg)}`}
+                                  alt={tpl.name}
+                                  data-testid={`tpl-thumb-${tpl.id}`}
+                                  loading="lazy"
+                                  className="h-full w-full object-contain"
+                                />
+                              ) : (
+                                <span className="text-[9px] text-[#94A3B8]">Preview...</span>
+                              )}
+                            </div>
+                            <div className="space-y-0.5 p-1.5">
+                              <div className="line-clamp-2 text-[10px] font-semibold leading-tight text-[#111827] group-hover:text-[#1A73E8]">
+                                {tpl.name}
+                              </div>
+                              <span className="inline-block rounded-full bg-[#E8F1FD] px-1.5 py-0.5 text-[8px] font-medium text-[#1A73E8]">
                                 {tpl.category}
                               </span>
                             </div>
-                            <p className="mt-1 text-[10px] leading-snug text-[#64748B]">
-                              {tpl.description}
-                            </p>
                           </button>
-                        ))}
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -3370,6 +3481,108 @@ export function App() {
               onWheel={handleWheel}
               className="h-full w-full touch-none"
             />
+
+            {tool === 'select' &&
+              selectionAnchorPx &&
+              selectedNode &&
+              !inlineTextEdit &&
+              !inlineTableEdit && (
+              <div
+                data-testid="floating-selection-bar"
+                style={{
+                  left: `${selectionAnchorPx.left}px`,
+                  top: `${selectionAnchorPx.top}px`,
+                }}
+                className="absolute z-20 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[#E2E7EF] bg-white/95 px-2 py-1 text-[10px] shadow-lg backdrop-blur-xs"
+              >
+                {(selectedNode.node_type === 'shape' ||
+                  selectedNode.node_type === 'protein' ||
+                  selectedNode.node_type === 'vector_path' ||
+                  selectedNode.node_type === 'rich_text' ||
+                  selectedNode.node_type === 'curved_text') && (
+                  <>
+                    {['#2A9D8F', '#457B9D', '#E76F51', '#E9C46A', '#1D3557'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        title={`Recolor ${hex}`}
+                        onClick={() => applyQuickColor(hex)}
+                        className="h-4 w-4 rounded-full border border-black/15 transition hover:scale-110"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <div className="mx-0.5 h-3.5 w-px bg-[#E2E7EF]" />
+                  </>
+                )}
+                <button
+                  type="button"
+                  data-testid="btn-float-duplicate"
+                  onClick={() =>
+                    execute(
+                      {
+                        command: 'duplicate_nodes',
+                        artboard_id: activeArtboardId,
+                        node_ids: selectedIds,
+                        offset_x_mm: 8,
+                        offset_y_mm: 8,
+                      },
+                      `Duplicated ${selectedIds.length} node(s)`
+                    )
+                  }
+                  className="rounded-md px-1.5 py-0.5 font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                >
+                  Duplicate
+                </button>
+                {selectedIds.length === 1 && (
+                  <button
+                    type="button"
+                    data-testid="btn-float-front"
+                    onClick={() =>
+                      execute(
+                        {
+                          command: 'reorder_node_z',
+                          artboard_id: activeArtboardId,
+                          node_id: selectedNode.id,
+                          direction: 'bring_to_front',
+                        },
+                        `Brought ${selectedNode.id} to front`
+                      )
+                    }
+                    className="rounded-md px-1.5 py-0.5 font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                  >
+                    Front
+                  </button>
+                )}
+                {selectedIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      execute(
+                        { command: 'group_nodes', name: null, node_ids: selectedIds },
+                        `Grouped ${selectedIds.length} node(s)`
+                      )
+                    }
+                    className="rounded-md px-1.5 py-0.5 font-semibold text-[#1A73E8] hover:bg-[#E8F1FD]"
+                  >
+                    Group
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="btn-float-delete"
+                  onClick={() => {
+                    execute(
+                      { command: 'remove_nodes', node_ids: selectedIds },
+                      `Deleted ${selectedIds.length} node(s)`
+                    );
+                    setSelectedIds([]);
+                  }}
+                  className="rounded-md px-1.5 py-0.5 font-medium text-[#D93025] hover:bg-rose-50"
+                >
+                  Delete
+                </button>
+              </div>
+            )}
 
             <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 rounded-full border border-[#E2E7EF] bg-white/95 px-2.5 py-1 text-[11px] text-[#334155] shadow-md backdrop-blur-xs">
               <button
@@ -4655,9 +4868,27 @@ export function App() {
 
             {rightTab === 'preflight' && preflight && (
               <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                    Diagnostics ({preflight.diagnostics.length})
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                      Diagnostics ({preflight.diagnostics.length})
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="btn-journal-autofix"
+                      onClick={() =>
+                        execute(
+                          {
+                            command: 'journal_auto_fix',
+                            artboard_id: activeArtboardId || doc?.artboards[0]?.id || 'board_1',
+                          },
+                          'Applied Journal Auto-Fix (font floor, 0.35mm strokes, CVD palette)'
+                        )
+                      }
+                      className="rounded-lg bg-[#1A73E8] px-2 py-1 text-[10px] font-semibold text-white transition hover:bg-[#155EC0]"
+                    >
+                      Auto-Fix Issues
+                    </button>
                   </div>
                   {preflight.diagnostics.length === 0 ? (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-[#0F9D58]">

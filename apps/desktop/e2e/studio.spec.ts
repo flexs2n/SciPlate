@@ -189,11 +189,12 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     );
   });
 
-  test('browses 20+ curated wet-lab templates and loads ELISA and Synapse workflows', async ({
+  test('browses 40 curated wet-lab templates with live thumbnails and loads ELISA and Synapse workflows', async ({
     page,
   }) => {
     await page.getByRole('button', { name: 'templates', exact: true }).click();
-    await expect(page.getByText('Wet-Lab Templates (22)')).toBeVisible();
+    await expect(page.getByText('Wet-Lab Templates (40)')).toBeVisible();
+    await expect(page.getByTestId('tpl-thumb-gpcr_signaling')).toBeVisible();
 
     await page.getByTestId('template-search').fill('ELISA');
     await page.getByTestId('tpl-elisa_assay_workflow').click();
@@ -390,5 +391,24 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
 
     await page.getByTestId('btn-save-lab-icon').click();
     await expect(page.getByTestId('status-bar')).toContainText('Saved reusable Lab Icon');
+  });
+
+  test('supports floating selection context bar and one-click Journal Auto-Fix', async ({
+    page,
+  }) => {
+    await page.getByRole('button', { name: /kinase_box/ }).click();
+    await expect(page.getByTestId('floating-selection-bar')).toBeVisible();
+    await page.getByTestId('btn-float-duplicate').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Duplicated 1 node(s)');
+
+    await page.getByRole('button', { name: /title_text/ }).click();
+    const fontSlider = page.locator('input[type="range"][min="3.5"]');
+    await fontSlider.fill('4');
+    await fontSlider.dispatchEvent('change');
+
+    await page.getByRole('button', { name: 'Preflight & Credits' }).click();
+    await page.getByTestId('btn-journal-autofix').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Applied Journal Auto-Fix');
+    await expect(page.getByText(/Preflight OK \(0w\)/)).toBeVisible();
   });
 });

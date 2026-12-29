@@ -143,6 +143,13 @@ pub fn list_templates() -> Result<JsValue, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn render_template_thumbnail(template_id: &str) -> Result<String, JsValue> {
+    let doc = build_pathway_template(template_id)
+        .ok_or_else(|| JsValue::from_str("unknown template id"))?;
+    Ok(render_document_to_svg(&doc, None))
+}
+
+#[wasm_bindgen]
 pub fn list_brand_kits() -> Result<JsValue, JsValue> {
     to_js(&builtin_brand_kits())
 }
