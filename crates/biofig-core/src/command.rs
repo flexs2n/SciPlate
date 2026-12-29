@@ -170,6 +170,14 @@ pub enum EditorCommand {
         font_size_pt: f64,
         stroke_width_mm: f64,
     },
+    AddClosedVesicle {
+        artboard_id: String,
+        id: String,
+        center: PointMm,
+        rx_mm: f64,
+        ry_mm: f64,
+        style: Option<BilayerStyle>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -546,6 +554,25 @@ impl EditorSession {
                 font_size_pt,
                 stroke_width_mm,
             } => self.apply_unify_typography(&artboard_id, &font_family, font_size_pt, stroke_width_mm),
+            EditorCommand::AddClosedVesicle {
+                artboard_id,
+                id,
+                center,
+                rx_mm,
+                ry_mm,
+                style,
+            } => {
+                let path = crate::bilayer::build_closed_vesicle_path(center, rx_mm, ry_mm);
+                self.document.add_node(
+                    &artboard_id,
+                    SceneNode::Membrane(MembraneNode {
+                        id,
+                        path,
+                        style: style.unwrap_or_default(),
+                    }),
+                );
+                true
+            }
         }
     }
 
@@ -1152,6 +1179,7 @@ pub fn default_v1_showcase_document() -> BiofigDocument {
             snapped_arc_length: Some(gpcr_sample.arc_length),
             fill_color: "#E76F51".to_string(),
             accent_color: "#F4A261".to_string(),
+            state: crate::bilayer::ProteinState::Inactive,
         }),
     );
 
@@ -1170,6 +1198,7 @@ pub fn default_v1_showcase_document() -> BiofigDocument {
             snapped_arc_length: Some(channel_sample.arc_length),
             fill_color: "#6D597A".to_string(),
             accent_color: "#457B9D".to_string(),
+            state: crate::bilayer::ProteinState::ChannelOpen,
         }),
     );
 

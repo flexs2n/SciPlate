@@ -24,6 +24,12 @@ pub struct ParametricBrushStyle {
     pub wavelength_mm: f64,
     pub radius_mm: f64,
     pub spacing_mm: f64,
+    #[serde(default)]
+    pub single_stranded: bool,
+    #[serde(default)]
+    pub show_polarity_labels: bool,
+    #[serde(default)]
+    pub cleavage_fraction: Option<f64>,
 }
 
 impl ParametricBrushStyle {
@@ -38,6 +44,9 @@ impl ParametricBrushStyle {
                 wavelength_mm: 18.0,
                 radius_mm: 0.75,
                 spacing_mm: 2.2,
+                single_stranded: false,
+                show_polarity_labels: false,
+                cleavage_fraction: None,
             },
             BrushKind::RnaPolypeptide => Self {
                 primary_color: "#457B9D".to_string(),
@@ -48,6 +57,9 @@ impl ParametricBrushStyle {
                 wavelength_mm: 12.0,
                 radius_mm: 1.6,
                 spacing_mm: 3.6,
+                single_stranded: true,
+                show_polarity_labels: false,
+                cleavage_fraction: None,
             },
             BrushKind::BloodVessel => Self {
                 primary_color: "#C1121F".to_string(),
@@ -58,6 +70,9 @@ impl ParametricBrushStyle {
                 wavelength_mm: 16.0,
                 radius_mm: 2.1,
                 spacing_mm: 7.5,
+                single_stranded: false,
+                show_polarity_labels: false,
+                cleavage_fraction: None,
             },
             BrushKind::CellLayer => Self {
                 primary_color: "#A8DADC".to_string(),
@@ -68,6 +83,9 @@ impl ParametricBrushStyle {
                 wavelength_mm: 10.0,
                 radius_mm: 1.6,
                 spacing_mm: 7.8,
+                single_stranded: false,
+                show_polarity_labels: false,
+                cleavage_fraction: None,
             },
         }
     }
@@ -115,6 +133,10 @@ pub enum BrushGeometry {
         strand_a: Vec<PointMm>,
         strand_b: Vec<PointMm>,
         rungs: Vec<HelixRung>,
+        #[serde(default)]
+        cleavage_point: Option<PointMm>,
+        #[serde(default)]
+        cleavage_normal: Option<PointMm>,
     },
     Beads {
         backbone: Vec<PointMm>,
@@ -147,6 +169,8 @@ fn generate_dna_helix(node: &ParametricBrushNode) -> BrushGeometry {
             strand_a: Vec::new(),
             strand_b: Vec::new(),
             rungs: Vec::new(),
+            cleavage_point: None,
+            cleavage_normal: None,
         };
     }
 
@@ -156,14 +180,20 @@ fn generate_dna_helix(node: &ParametricBrushNode) -> BrushGeometry {
     let curve_steps = ((total / 0.8).ceil() as usize).clamp(12, 480);
 
     let mut strand_a = Vec::with_capacity(curve_steps + 1);
-    let mut strand_b = Vec::with_capacity(curve_steps + 1);
+    let mut strand_b = Vec::with_capacity(if node.style.single_stranded {
+        0
+    } else {
+        curve_steps + 1
+    });
 
     for i in 0..=curve_steps {
         let s = total * (i as f64 / curve_steps as f64);
         if let Some(sample) = index.sample_at(s) {
             let offset = (omega * s).sin() * amp;
             strand_a.push(sample.position.offset(sample.normal.scale(offset)));
-            strand_b.push(sample.position.offset(sample.normal.scale(-offset)));
+            if !node.style.single_stranded {
+                strand_b.push(sample.position.offset(sample.normal.scale(-offset)));
+            }
         }
     }
 
@@ -181,24 +211,46 @@ fn generate_dna_helix(node: &ParametricBrushNode) -> BrushGeometry {
         if let Some(sample) = index.sample_at(s) {
             let phase = omega * s;
             let offset = phase.sin() * amp;
-            if offset.abs() < amp * 0.16 {
-                continue;
+            if node.style.single_stranded {
+                let start = sample.position.offset(sample.normal.scale(offset));
+                let end = sample
+                    .position
+                    .offset(sample.normal.scale(offset - amp.signum() * 1.9));
+                rungs.push(HelixRung {
+                    start,
+                    end,
+                    z_depth: phase.cos(),
+                    color: rung_colors[i % rung_colors.len()].to_string(),
+                });
+            } else {
+                if offset.abs() < amp * 0.16 {
+                    continue;
+                }
+                rungs.push(HelixRung {
+                    start: sample.position.offset(sample.normal.scale(offset)),
+                    end: sample.position.offset(sample.normal.scale(-offset)),
+                    z_depth: phase.cos(),
+                    color: rung_colors[i % rung_colors.len()].to_string(),
+                });
             }
-            rungs.push(HelixRung {
-                start: sample.position.offset(sample.normal.scale(offset)),
-                end: sample.position.offset(sample.normal.scale(-offset)),
-                z_depth: phase.cos(),
-                color: rung_colors[i % rung_colors.len()].to_string(),
-            });
         }
     }
 
     rungs.sort_by(|a, b| a.z_depth.total_cmp(&b.z_depth));
 
+    let (cleavage_point, cleavage_normal) = node
+        .style
+        .cleavage_fraction
+        .and_then(|frac| index.sample_at(total * frac.clamp(0.08, 0.92)))
+        .map(|s| (Some(s.position), Some(PointMm::new(s.normal.x, s.normal.y))))
+        .unwrap_or((None, None));
+
     BrushGeometry::DnaHelix {
         strand_a,
         strand_b,
         rungs,
+        cleavage_point,
+        cleavage_normal,
     }
 }
 

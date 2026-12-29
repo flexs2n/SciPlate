@@ -215,6 +215,18 @@ mod tests {
     }
 
     #[test]
+    fn preserves_named_groups_without_opacity_trick() {
+        let input = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">
+            <g id="outer_membrane"><rect x="4" y="6" width="92" height="48" rx="24" fill="#e76f51" stroke="#1d3557" stroke-width="2.5"/></g>
+            <g id="cristae"><path d="M18 30C24 14 30 46 36 30" fill="none" stroke="#f4a261" stroke-width="3.5"/></g>
+        </svg>"##;
+        let result = normalize_svg(input, &NormalizeOptions::default()).expect("normalized");
+        assert!(result.report.named_groups.contains(&"outer_membrane".to_string()));
+        assert!(result.report.named_groups.contains(&"cristae".to_string()));
+        assert!(result.svg.contains("id=\"cristae\""));
+    }
+
+    #[test]
     fn produces_deterministic_output() {
         let input = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80">
             <rect x="10" y="10" width="60" height="60" fill="#3366cc" stroke="#000" stroke-width="2"/>

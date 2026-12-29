@@ -490,6 +490,7 @@ fn snap_protein_on_path(
         snapped_arc_length: Some(sample.arc_length),
         fill_color: fill.to_string(),
         accent_color: accent.to_string(),
+        state: crate::bilayer::ProteinState::Inactive,
     }
 }
 

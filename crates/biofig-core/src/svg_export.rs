@@ -3,11 +3,91 @@ use std::fmt::Write;
 use crate::{
     AntibodyNode, ArrowheadKind, BasicShapeKind, BiofigDocument, BrushGeometry, ConnectorNode,
     CurvedTextNode, ExplodedLipid, IconNode, ImageNode, Leaflet, MM_PER_PT, MembraneNode,
-    Mol3dNode, ParametricBrushNode, PlotNode, PointMm, ProteinKind, RectMm, RichTextNode,
-    SceneNode, ScriptPosition, ShapeNode, TableNode, TextAlign, TransmembraneProtein, Vec2Mm,
-    VectorPathNode, apply_subicon_overrides, build_even_odd_clip_path_d, generate_bilayer,
+    Mol3dNode, ParametricBrushNode, PlotNode, PointMm, ProteinKind, ProteinState, RectMm,
+    RichTextNode, SceneNode, ScriptPosition, ShapeNode, TableNode, TextAlign, TransmembraneProtein,
+    Vec2Mm, VectorPathNode, apply_subicon_overrides, build_even_odd_clip_path_d, generate_bilayer,
     generate_brush_geometry, poster_header_rect, route_connector,
 };
+
+pub fn export_nodes_to_standalone_svg(doc: &BiofigDocument, node_ids: &[String]) -> Option<String> {
+    let selected: Vec<&SceneNode> = node_ids
+        .iter()
+        .filter_map(|id| doc.find_node(id))
+        .collect();
+    if selected.is_empty() {
+        return None;
+    }
+
+    let mut min_x = f64::INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for node in &selected {
+        if let Some(b) = node.bounding_box() {
+            min_x = min_x.min(b.x);
+            min_y = min_y.min(b.y);
+            max_x = max_x.max(b.x + b.width);
+            max_y = max_y.max(b.y + b.height);
+        }
+    }
+    if !min_x.is_finite() || !min_y.is_finite() {
+        return None;
+    }
+
+    let pad = 3.0;
+    let vx = min_x - pad;
+    let vy = min_y - pad;
+    let vw = (max_x - min_x + pad * 2.0).max(8.0);
+    let vh = (max_y - min_y + pad * 2.0).max(8.0);
+
+    let proteins: Vec<TransmembraneProtein> = selected
+        .iter()
+        .filter_map(|n| match n {
+            SceneNode::Protein(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+
+    let mut defs = String::new();
+    let mut body = String::new();
+    for node in selected {
+        match node {
+            SceneNode::Membrane(m) => emit_membrane(&mut body, m, &proteins),
+            SceneNode::ParametricBrush(b) => emit_parametric_brush(&mut body, b),
+            SceneNode::ExplodedBrush(e) => emit_exploded_lipids(&mut body, &e.lipids),
+            SceneNode::Shape(s) => emit_shape(&mut defs, &mut body, s),
+            SceneNode::Icon(icon) => emit_icon(&mut defs, &mut body, icon, doc),
+            SceneNode::Mol3d(mol) => emit_mol3d(&mut body, mol),
+            SceneNode::Plot(plot) => emit_plot(&mut body, plot),
+            SceneNode::Image(img) => emit_image(&mut defs, &mut body, img),
+            SceneNode::VectorPath(vp) => emit_vector_path(&mut body, vp),
+            SceneNode::Protein(p) => emit_protein(&mut body, p),
+            SceneNode::Antibody(ab) => emit_antibody(&mut body, ab),
+            SceneNode::Connector(conn) => emit_connector(&mut body, conn, doc),
+            SceneNode::RichText(txt) => emit_rich_text(&mut body, txt),
+            SceneNode::CurvedText(ct) => emit_curved_text(&mut body, ct),
+            SceneNode::Table(tbl) => emit_table(&mut body, tbl),
+        }
+    }
+
+    let mut svg = String::with_capacity(defs.len() + body.len() + 192);
+    let _ = write!(
+        svg,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\">",
+        fmt(vx),
+        fmt(vy),
+        fmt(vw),
+        fmt(vh)
+    );
+    if !defs.is_empty() {
+        svg.push_str("<defs>");
+        svg.push_str(&defs);
+        svg.push_str("</defs>");
+    }
+    svg.push_str(&body);
+    svg.push_str("</svg>");
+    Some(svg)
+}
 
 pub fn render_document_to_svg(doc: &BiofigDocument, artboard_id: Option<&str>) -> String {
     let board = artboard_id
@@ -195,6 +275,8 @@ fn emit_parametric_brush(out: &mut String, brush: &ParametricBrushNode) {
             strand_a,
             strand_b,
             rungs,
+            cleavage_point,
+            cleavage_normal,
         } => {
             for rung in &rungs {
                 let _ = write!(
@@ -208,7 +290,54 @@ fn emit_parametric_brush(out: &mut String, brush: &ParametricBrushNode) {
                 );
             }
             emit_polyline(out, &strand_a, &brush.style.primary_color, 0.72);
-            emit_polyline(out, &strand_b, &brush.style.secondary_color, 0.72);
+            if !strand_b.is_empty() {
+                emit_polyline(out, &strand_b, &brush.style.secondary_color, 0.72);
+            }
+            if brush.style.show_polarity_labels {
+                if let (Some(a0), Some(a1)) = (strand_a.first(), strand_a.last()) {
+                    let _ = write!(
+                        out,
+                        "<text x=\"{}\" y=\"{}\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.4\" font-weight=\"700\" fill=\"{}\">5&#39;</text><text x=\"{}\" y=\"{}\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.4\" font-weight=\"700\" fill=\"{}\">3&#39;</text>",
+                        fmt(a0.x - 2.6),
+                        fmt(a0.y - 1.2),
+                        escape_xml(&brush.style.primary_color),
+                        fmt(a1.x + 1.0),
+                        fmt(a1.y - 1.2),
+                        escape_xml(&brush.style.primary_color)
+                    );
+                }
+                if let (Some(b0), Some(b1)) = (strand_b.first(), strand_b.last()) {
+                    let _ = write!(
+                        out,
+                        "<text x=\"{}\" y=\"{}\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.4\" font-weight=\"700\" fill=\"{}\">3&#39;</text><text x=\"{}\" y=\"{}\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.4\" font-weight=\"700\" fill=\"{}\">5&#39;</text>",
+                        fmt(b0.x - 2.6),
+                        fmt(b0.y + 3.0),
+                        escape_xml(&brush.style.secondary_color),
+                        fmt(b1.x + 1.0),
+                        fmt(b1.y + 3.0),
+                        escape_xml(&brush.style.secondary_color)
+                    );
+                }
+            }
+            if let (Some(cp), Some(cn)) = (cleavage_point, cleavage_normal) {
+                let offset = brush.style.amplitude_mm + 2.4;
+                let top_x = cp.x + cn.x * offset;
+                let top_y = cp.y + cn.y * offset;
+                let bot_x = cp.x - cn.x * offset;
+                let bot_y = cp.y - cn.y * offset;
+                let _ = write!(
+                    out,
+                    "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#DC2626\" stroke-width=\"0.42\" stroke-dasharray=\"1.0 0.8\"/><circle cx=\"{}\" cy=\"{}\" r=\"1.1\" fill=\"#DC2626\"/><circle cx=\"{}\" cy=\"{}\" r=\"1.1\" fill=\"#DC2626\"/>",
+                    fmt(top_x),
+                    fmt(top_y),
+                    fmt(bot_x),
+                    fmt(bot_y),
+                    fmt(top_x),
+                    fmt(top_y),
+                    fmt(bot_x),
+                    fmt(bot_y)
+                );
+            }
         }
         BrushGeometry::Beads { backbone, beads } => {
             emit_polyline(out, &backbone, &brush.style.stroke_color, 0.35);
@@ -555,10 +684,15 @@ fn emit_protein(out: &mut String, protein: &TransmembraneProtein) {
         }
         ProteinKind::IonChannel => {
             let lobe_w = half_w * 0.72;
+            let shift = match protein.state {
+                ProteinState::ChannelOpen => half_w * 0.18,
+                ProteinState::ChannelClosed => -half_w * 0.14,
+                _ => 0.0,
+            };
             let _ = write!(
                 out,
                 "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\" stroke=\"#1D3557\" stroke-width=\"0.3\"/>",
-                fmt(-half_w),
+                fmt(-half_w - shift),
                 fmt(-half_h * 0.9),
                 fmt(lobe_w),
                 fmt(half_h * 1.8),
@@ -568,13 +702,42 @@ fn emit_protein(out: &mut String, protein: &TransmembraneProtein) {
             let _ = write!(
                 out,
                 "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\" stroke=\"#1D3557\" stroke-width=\"0.3\"/>",
-                fmt(half_w - lobe_w),
+                fmt(half_w - lobe_w + shift),
                 fmt(-half_h * 0.9),
                 fmt(lobe_w),
                 fmt(half_h * 1.8),
                 fmt(lobe_w * 0.45),
                 escape_xml(&protein.accent_color)
             );
+            match protein.state {
+                ProteinState::ChannelOpen => {
+                    for dy in [-half_h * 0.6, 0.0, half_h * 0.6] {
+                        let _ = write!(
+                            out,
+                            "<circle cx=\"0\" cy=\"{}\" r=\"1.05\" fill=\"#0EA5E9\" stroke=\"#0369A1\" stroke-width=\"0.22\"/>",
+                            fmt(dy)
+                        );
+                    }
+                }
+                ProteinState::ChannelClosed => {
+                    let _ = write!(
+                        out,
+                        "<line x1=\"{}\" y1=\"0\" x2=\"{}\" y2=\"0\" stroke=\"#1D3557\" stroke-width=\"0.55\" stroke-linecap=\"round\"/>",
+                        fmt(-half_w * 0.25),
+                        fmt(half_w * 0.25)
+                    );
+                }
+                ProteinState::ChannelBlocked => {
+                    let _ = write!(
+                        out,
+                        "<polygon points=\"-1.8,{} 1.8,{} 0,{}\" fill=\"#DC2626\" stroke=\"#7F1D1D\" stroke-width=\"0.24\"/>",
+                        fmt(-half_h * 0.85),
+                        fmt(-half_h * 0.85),
+                        fmt(-half_h * 0.15)
+                    );
+                }
+                _ => {}
+            }
         }
         ProteinKind::ReceptorTyrosineKinase => {
             for side in [-1.0_f64, 1.0] {
@@ -596,6 +759,45 @@ fn emit_protein(out: &mut String, protein: &TransmembraneProtein) {
                 );
             }
         }
+    }
+
+    match protein.state {
+        ProteinState::LigandBound => {
+            let _ = write!(
+                out,
+                "<circle cx=\"0\" cy=\"{}\" r=\"1.9\" fill=\"#F59E0B\" stroke=\"#92400E\" stroke-width=\"0.26\"/>",
+                fmt(-half_h * 0.96)
+            );
+        }
+        ProteinState::Phosphorylated => {
+            let _ = write!(
+                out,
+                "<circle cx=\"0\" cy=\"{}\" r=\"1.9\" fill=\"#F59E0B\" stroke=\"#92400E\" stroke-width=\"0.26\"/>",
+                fmt(-half_h * 0.96)
+            );
+            for side in [-1.0_f64, 1.0] {
+                let px = side * half_w * 0.45;
+                let py = half_h * 0.95;
+                let _ = write!(
+                    out,
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"1.75\" fill=\"#FDE047\" stroke=\"#B45309\" stroke-width=\"0.25\"/><text x=\"{}\" y=\"{}\" text-anchor=\"middle\" font-family=\"Liberation Sans, sans-serif\" font-size=\"2.1\" font-weight=\"700\" fill=\"#78350F\">P</text>",
+                    fmt(px),
+                    fmt(py),
+                    fmt(px),
+                    fmt(py + 0.7)
+                );
+            }
+        }
+        ProteinState::Dimerized => {
+            let _ = write!(
+                out,
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"1.4\" rx=\"0.7\" fill=\"#2A9D8F\" stroke=\"#1D3557\" stroke-width=\"0.24\"/>",
+                fmt(-half_w * 0.72),
+                fmt(-half_h * 0.88),
+                fmt(half_w * 1.44)
+            );
+        }
+        _ => {}
     }
 
     out.push_str("</g>");

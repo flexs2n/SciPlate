@@ -20,10 +20,10 @@ pub mod units;
 pub use antibody::{AntibodyCapsule, AntibodyConjugate, AntibodyGeometry, AntibodyNode, ConjugateKind};
 pub use bilayer::{
     BilayerGeometry, BilayerStyle, ExclusionInterval, ExplodedLipid, Leaflet, LipidInstance,
-    MembraneNode, MembraneRenderPack, ProteinKind, SceneRenderPack, SceneState, SnapConfig,
-    TransmembraneProtein, generate_bilayer, merge_exclusion_intervals, move_membrane_control_point,
-    move_membrane_control_point_in_doc, move_path_control_point_in_doc,
-    move_protein_with_snap_in_doc,
+    MembraneNode, MembraneRenderPack, ProteinKind, ProteinState, SceneRenderPack, SceneState,
+    SnapConfig, TransmembraneProtein, build_closed_vesicle_path, generate_bilayer,
+    merge_exclusion_intervals, move_membrane_control_point, move_membrane_control_point_in_doc,
+    move_path_control_point_in_doc, move_protein_with_snap_in_doc,
 };
 pub use bio_ontology::{derive_icon_aliases, expand_search_terms, suggest_matching_templates};
 pub use brushes::{
@@ -62,8 +62,9 @@ pub use slides::{
 };
 pub use subicon::{
     EraserStroke, IconNode, SubIconOverride, apply_subicon_overrides, build_even_odd_clip_path_d,
+    extract_named_groups,
 };
-pub use svg_export::render_document_to_svg;
+pub use svg_export::{export_nodes_to_standalone_svg, render_document_to_svg};
 pub use templates::{
     TemplateInfo, build_pathway_template, builtin_brand_kits, list_pathway_templates,
 };
@@ -253,6 +254,7 @@ mod tests {
                     strand_a,
                     strand_b,
                     rungs,
+                    ..
                 } => {
                     assert!(strand_a.len() > 20);
                     assert_eq!(strand_a.len(), strand_b.len());
@@ -882,5 +884,83 @@ mod tests {
         assert!(svg.contains("stroke-dasharray=\"2.0 1.2\""));
         assert!(svg.contains("<path d=\"M"));
         assert!(run_preflight(&session.document).passed);
+    }
+
+    #[test]
+    fn renders_stateful_proteins_closed_vesicle_dna_markers_and_standalone_selection_svg() {
+        let mut session = EditorSession::new(default_v1_showcase_document());
+        assert!(session.execute(EditorCommand::AddClosedVesicle {
+            artboard_id: "board_1".to_string(),
+            id: "vesicle_1".to_string(),
+            center: PointMm::new(135.0, 90.0),
+            rx_mm: 24.0,
+            ry_mm: 18.0,
+            style: None,
+        }));
+        if let Some(SceneNode::Membrane(ves)) = session.document.find_node("vesicle_1") {
+            assert!(ves.path.closed);
+            assert_eq!(ves.path.segments.len(), 4);
+        } else {
+            panic!("vesicle_1 should exist");
+        }
+
+        let mut gpcr = match session.document.find_node("gpcr_1").unwrap() {
+            SceneNode::Protein(p) => p.clone(),
+            _ => panic!("gpcr_1 expected"),
+        };
+        gpcr.state = ProteinState::Phosphorylated;
+        assert!(session.execute(EditorCommand::ReplaceNode {
+            node: SceneNode::Protein(gpcr),
+        }));
+
+        let mut chan = match session.document.find_node("channel_1").unwrap() {
+            SceneNode::Protein(p) => p.clone(),
+            _ => panic!("channel_1 expected"),
+        };
+        chan.state = ProteinState::ChannelBlocked;
+        assert!(session.execute(EditorCommand::ReplaceNode {
+            node: SceneNode::Protein(chan),
+        }));
+
+        let mut dna = match session.document.find_node("dna_1").unwrap() {
+            SceneNode::ParametricBrush(b) => b.clone(),
+            _ => panic!("dna_1 expected"),
+        };
+        dna.style.show_polarity_labels = true;
+        dna.style.cleavage_fraction = Some(0.5);
+        dna.style.single_stranded = true;
+        assert!(session.execute(EditorCommand::ReplaceNode {
+            node: SceneNode::ParametricBrush(dna.clone()),
+        }));
+        match generate_brush_geometry(&dna) {
+            BrushGeometry::DnaHelix {
+                strand_b,
+                cleavage_point,
+                ..
+            } => {
+                assert!(strand_b.is_empty());
+                assert!(cleavage_point.is_some());
+            }
+            _ => panic!("expected dna_helix"),
+        }
+
+        let svg = render_document_to_svg(&session.document, None);
+        assert!(svg.contains(">P</text>"));
+        assert!(svg.contains("<polygon points="));
+        assert!(svg.contains("5&#39;"));
+        assert!(svg.contains("stroke=\"#DC2626\""));
+
+        let standalone = export_nodes_to_standalone_svg(
+            &session.document,
+            &["gpcr_1".to_string(), "kinase_box".to_string()],
+        )
+        .expect("standalone selection svg");
+        assert!(standalone.starts_with("<svg "));
+        assert!(standalone.contains("id=\"gpcr_1\""));
+        assert!(standalone.contains("id=\"kinase_box\""));
+
+        let groups = extract_named_groups(&standalone);
+        assert!(groups.contains(&"gpcr_1".to_string()));
+        assert!(groups.contains(&"kinase_box".to_string()));
     }
 }

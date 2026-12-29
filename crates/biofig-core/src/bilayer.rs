@@ -22,6 +22,56 @@ pub enum ProteinKind {
     ReceptorTyrosineKinase,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProteinState {
+    #[default]
+    Inactive,
+    LigandBound,
+    Phosphorylated,
+    Dimerized,
+    ChannelOpen,
+    ChannelClosed,
+    ChannelBlocked,
+}
+
+pub fn build_closed_vesicle_path(center: PointMm, rx_mm: f64, ry_mm: f64) -> BezierPath {
+    let rx = rx_mm.max(10.0);
+    let ry = ry_mm.max(10.0);
+    let cx = center.x;
+    let cy = center.y;
+    let k = 0.5522847498;
+    BezierPath {
+        segments: vec![
+            CubicSegment::new(
+                PointMm::new(cx, cy - ry),
+                PointMm::new(cx + rx * k, cy - ry),
+                PointMm::new(cx + rx, cy - ry * k),
+                PointMm::new(cx + rx, cy),
+            ),
+            CubicSegment::new(
+                PointMm::new(cx + rx, cy),
+                PointMm::new(cx + rx, cy + ry * k),
+                PointMm::new(cx + rx * k, cy + ry),
+                PointMm::new(cx, cy + ry),
+            ),
+            CubicSegment::new(
+                PointMm::new(cx, cy + ry),
+                PointMm::new(cx - rx * k, cy + ry),
+                PointMm::new(cx - rx, cy + ry * k),
+                PointMm::new(cx - rx, cy),
+            ),
+            CubicSegment::new(
+                PointMm::new(cx - rx, cy),
+                PointMm::new(cx - rx, cy - ry * k),
+                PointMm::new(cx - rx * k, cy - ry),
+                PointMm::new(cx, cy - ry),
+            ),
+        ],
+        closed: true,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BilayerStyle {
     pub head_radius_mm: f64,
@@ -80,6 +130,8 @@ pub struct TransmembraneProtein {
     pub snapped_arc_length: Option<f64>,
     pub fill_color: String,
     pub accent_color: String,
+    #[serde(default)]
+    pub state: ProteinState,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,6 +249,7 @@ impl SceneState {
                     snapped_arc_length: None,
                     fill_color: "#E76F51".to_string(),
                     accent_color: "#F4A261".to_string(),
+                    state: ProteinState::Inactive,
                 },
                 TransmembraneProtein {
                     id: "protein_channel".to_string(),
@@ -211,6 +264,7 @@ impl SceneState {
                     snapped_arc_length: None,
                     fill_color: "#6D597A".to_string(),
                     accent_color: "#B56576".to_string(),
+                    state: ProteinState::ChannelOpen,
                 },
                 TransmembraneProtein {
                     id: "protein_rtk".to_string(),
@@ -225,6 +279,7 @@ impl SceneState {
                     snapped_arc_length: None,
                     fill_color: "#E9C46A".to_string(),
                     accent_color: "#2A9D8F".to_string(),
+                    state: ProteinState::Inactive,
                 },
             ],
             exploded_lipids: Vec::new(),
@@ -242,36 +297,7 @@ impl SceneState {
         let cy = 68.0;
         let rx = 56.0;
         let ry = 40.0;
-        let k = 0.5522847498;
-        let vesicle = BezierPath {
-            segments: vec![
-                CubicSegment::new(
-                    PointMm::new(cx, cy - ry),
-                    PointMm::new(cx + rx * k, cy - ry),
-                    PointMm::new(cx + rx, cy - ry * k),
-                    PointMm::new(cx + rx, cy),
-                ),
-                CubicSegment::new(
-                    PointMm::new(cx + rx, cy),
-                    PointMm::new(cx + rx, cy + ry * k),
-                    PointMm::new(cx + rx * k, cy + ry),
-                    PointMm::new(cx, cy + ry),
-                ),
-                CubicSegment::new(
-                    PointMm::new(cx, cy + ry),
-                    PointMm::new(cx - rx * k, cy + ry),
-                    PointMm::new(cx - rx, cy + ry * k),
-                    PointMm::new(cx - rx, cy),
-                ),
-                CubicSegment::new(
-                    PointMm::new(cx - rx, cy),
-                    PointMm::new(cx - rx, cy - ry * k),
-                    PointMm::new(cx - rx * k, cy - ry),
-                    PointMm::new(cx, cy - ry),
-                ),
-            ],
-            closed: true,
-        };
+        let vesicle = build_closed_vesicle_path(PointMm::new(cx, cy), rx, ry);
 
         let mut state = Self {
             membranes: vec![MembraneNode {
@@ -293,6 +319,7 @@ impl SceneState {
                     snapped_arc_length: None,
                     fill_color: "#E76F51".to_string(),
                     accent_color: "#F4A261".to_string(),
+                    state: ProteinState::Inactive,
                 },
                 TransmembraneProtein {
                     id: "protein_channel".to_string(),
@@ -307,6 +334,7 @@ impl SceneState {
                     snapped_arc_length: None,
                     fill_color: "#6D597A".to_string(),
                     accent_color: "#B56576".to_string(),
+                    state: ProteinState::ChannelOpen,
                 },
             ],
             exploded_lipids: Vec::new(),

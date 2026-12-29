@@ -79,6 +79,26 @@ impl IconNode {
     }
 }
 
+pub fn extract_named_groups(svg: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cursor = 0;
+    while let Some(rel_start) = svg[cursor..].find("<g ") {
+        let tag_start = cursor + rel_start;
+        let Some(rel_end) = svg[tag_start..].find('>') else {
+            break;
+        };
+        let tag = &svg[tag_start..tag_start + rel_end + 1];
+        if let Some(group_id) = extract_attr(tag, "id") {
+            let trimmed = group_id.trim();
+            if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+                out.push(trimmed.to_string());
+            }
+        }
+        cursor = tag_start + rel_end + 1;
+    }
+    out
+}
+
 pub fn apply_subicon_overrides(
     svg: &str,
     group_overrides: &BTreeMap<String, SubIconOverride>,

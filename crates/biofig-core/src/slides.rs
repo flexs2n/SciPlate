@@ -522,6 +522,7 @@ pub fn build_slide_deck_document(aspect: SlideAspectRatio) -> BiofigDocument {
             snapped_arc_length: Some(s2_sample.arc_length),
             fill_color: "#E76F51".to_string(),
             accent_color: "#F4A261".to_string(),
+            state: crate::bilayer::ProteinState::Inactive,
         }),
     );
 
