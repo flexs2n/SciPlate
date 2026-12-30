@@ -8,9 +8,10 @@ use biofig_core::{
     apply_subicon_overrides, build_conference_poster_document, build_pathway_template,
     build_slide_deck_document, builtin_brand_kits, expand_search_terms,
     export_nodes_to_standalone_svg, extract_named_groups, fit_freehand_bezier, generate_bilayer,
-    generate_brush_geometry, list_pathway_templates, move_membrane_control_point_in_doc,
-    move_path_control_point_in_doc, move_protein_with_snap_in_doc, render_document_to_svg,
-    route_connector, run_preflight, suggest_matching_templates,
+    generate_brush_geometry, generate_provenance_report, list_pathway_templates,
+    move_membrane_control_point_in_doc, move_path_control_point_in_doc,
+    move_protein_with_snap_in_doc, render_document_to_svg, route_connector, run_preflight,
+    suggest_matching_templates,
 };
 use biofig_mol3d::{
     Mol3dRenderConfig, MolRepresentation, Quat, parse_auto, render_cel_svg, sample_caffeine_sdf,
@@ -1030,6 +1031,10 @@ impl WasmBiofigEditor {
         let node_ids: Vec<String> = serde_wasm_bindgen::from_value(node_ids_js)
             .map_err(|err| JsValue::from_str(&err.to_string()))?;
         Ok(export_nodes_to_standalone_svg(&self.session.document, &node_ids))
+    }
+
+    pub fn generate_provenance_report(&self) -> Result<JsValue, JsValue> {
+        to_js(&generate_provenance_report(&self.session.document))
     }
 }
 

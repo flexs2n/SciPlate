@@ -101,6 +101,7 @@ import type {
   PointMm,
   PreflightReport,
   ProteinState,
+  ProvenanceReport,
   RectMm,
   RichTextNode,
   SceneNode,
@@ -112,8 +113,8 @@ import type {
 } from './types';
 
 type LeftTab = 'icons' | 'brushes' | 'templates' | 'symbols';
-type RightTab = 'inspector' | 'preflight';
-type CreditTab = 'plain' | 'markdown' | 'bibtex';
+type RightTab = 'inspector' | 'preflight' | 'review';
+type CreditTab = 'plain' | 'markdown' | 'bibtex' | 'methods';
 
 type DragState =
   | { kind: 'pan'; startClientX: number; startClientY: number; startPanMm: PointMm }
@@ -179,6 +180,12 @@ export function App() {
   const [ready, setReady] = useState(false);
   const [doc, setDoc] = useState<BiofigDocument | null>(null);
   const [preflight, setPreflight] = useState<PreflightReport | null>(null);
+  const [provenance, setProvenance] = useState<ProvenanceReport | null>(null);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  const [reviewAuthor, setReviewAuthor] = useState('PI Reviewer');
+  const [newCommentText, setNewCommentText] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [presets, setPresets] = useState<JournalSpec[]>([]);
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [brandKits, setBrandKits] = useState<BrandKitTheme[]>([]);
@@ -334,6 +341,7 @@ export function App() {
       const nextDoc = editor.get_document() as BiofigDocument;
       const frame = editor.build_canvas_frame() as CanvasFrame;
       const report = editor.run_preflight() as PreflightReport;
+      const prov = editor.generate_provenance_report() as ProvenanceReport;
       const resolvedBoardId =
         overrideArtboardId ??
         (nextDoc.artboards.some((b) => b.id === activeArtboardId)
@@ -351,6 +359,7 @@ export function App() {
       setWasmMs(t1 - t0);
       setDoc(nextDoc);
       setPreflight(report);
+      setProvenance(prov);
       setCanUndo(editor.can_undo());
       setCanRedo(editor.can_redo());
 
@@ -392,6 +401,8 @@ export function App() {
             penVertices: penVerticesRef.current,
             connectorDraft: connectorDraftRef.current,
             snapGuides: snapGuidesRef.current,
+            reviewMode,
+            activeCommentId,
           }
         );
         ctx2.restore();
@@ -461,10 +472,21 @@ export function App() {
         penVertices: penVerticesRef.current,
         connectorDraft: connectorDraftRef.current,
         snapGuides: snapGuidesRef.current,
+        reviewMode,
+        activeCommentId,
       });
       ctx.restore();
     },
-    [activeArtboardId, selectedIds, showHandles, syncIconImages, tool, zoom]
+    [
+      activeArtboardId,
+      activeCommentId,
+      reviewMode,
+      selectedIds,
+      showHandles,
+      syncIconImages,
+      tool,
+      zoom,
+    ]
   );
 
   useEffect(() => {
@@ -1199,6 +1221,41 @@ export function App() {
 
     if (tool.startsWith('add_')) {
       insertPresetNode(tool, pt);
+      return;
+    }
+
+    if (reviewMode) {
+      const existingPin = (doc.review_comments ?? []).find(
+        (c) =>
+          c.artboard_id === activeArtboardId &&
+          Math.hypot(c.position.x - pt.x, c.position.y - pt.y) <= 5.0
+      );
+      if (existingPin) {
+        setActiveCommentId(existingPin.id);
+        setRightTab('review');
+        setStatusMessage(`Selected review thread by ${existingPin.author}`);
+        refreshView();
+        return;
+      }
+      const board = doc.artboards.find((b) => b.id === activeArtboardId) ?? doc.artboards[0];
+      const visibleIds = new Set(board?.node_ids ?? []);
+      const frame = editor.build_canvas_frame() as CanvasFrame;
+      const hitNodeId = hitTestNode(doc, frame, pt, visibleIds);
+      const body = newCommentText.trim() || 'Review note pinned on canvas';
+      execute(
+        {
+          command: 'add_review_comment',
+          artboard_id: activeArtboardId || board?.id || 'board_1',
+          node_id: hitNodeId,
+          position: pt,
+          author: reviewAuthor,
+          body,
+          timestamp_iso: new Date().toISOString(),
+        },
+        `Pinned review comment at (${pt.x.toFixed(1)}, ${pt.y.toFixed(1)} mm)`
+      );
+      setNewCommentText('');
+      setRightTab('review');
       return;
     }
 
@@ -2127,6 +2184,23 @@ export function App() {
     }
   };
 
+  const handleExportProvenance = () => {
+    if (!provenance) {
+      return;
+    }
+    const stem = (doc?.meta.title || 'sciplate_figure')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+    downloadFile(
+      `${stem}_provenance.json`,
+      JSON.stringify(provenance, null, 2),
+      'application/json'
+    );
+    downloadFile(`${stem}_methods.md`, provenance.methods_markdown, 'text/markdown');
+    setStatusMessage(`Exported ${stem}_provenance.json & ${stem}_methods.md`);
+  };
+
   const handleExportSvg = () => {
     const editor = editorRef.current;
     if (!editor) {
@@ -2575,6 +2649,25 @@ export function App() {
             Save .biofig
           </button>
 
+          <button
+            type="button"
+            data-testid="btn-toggle-review"
+            onClick={() => {
+              const next = !reviewMode;
+              setReviewMode(next);
+              if (next) {
+                setRightTab('review');
+              }
+            }}
+            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition ${
+              reviewMode
+                ? 'border-[#1A73E8] bg-[#E8F1FD] text-[#1A73E8]'
+                : 'border-[#E2E7EF] bg-white text-[#475569] hover:bg-[#F7F8FA]'
+            }`}
+          >
+            Review ({(doc?.review_comments ?? []).filter((c) => !c.resolved).length})
+          </button>
+
           {preflight && (
             <button
               type="button"
@@ -2624,6 +2717,17 @@ export function App() {
                 >
                   <span className="font-medium">Export .pptx</span>
                   <span className="text-[10px] text-[#64748B]">Slides</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    handleExportProvenance();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[#111827] hover:bg-[#F7F8FA]"
+                >
+                  <span className="font-medium">Provenance &amp; Methods</span>
+                  <span className="text-[10px] text-[#64748B]">JSON+MD</span>
                 </button>
                 <button
                   type="button"
@@ -3869,11 +3973,11 @@ export function App() {
         </main>
 
         <aside className="flex w-72 shrink-0 flex-col border-l border-[#E2E7EF] bg-white text-xs">
-          <div className="grid grid-cols-2 border-b border-[#E2E7EF] bg-[#FAFBFD]">
+          <div className="grid grid-cols-3 border-b border-[#E2E7EF] bg-[#FAFBFD]">
             <button
               type="button"
               onClick={() => setRightTab('inspector')}
-              className={`py-2.5 text-[11px] font-semibold transition ${
+              className={`py-2.5 text-[10px] font-semibold transition ${
                 rightTab === 'inspector'
                   ? 'border-b-2 border-[#1A73E8] bg-white text-[#1A73E8]'
                   : 'text-[#64748B] hover:text-[#111827]'
@@ -3884,13 +3988,28 @@ export function App() {
             <button
               type="button"
               onClick={() => setRightTab('preflight')}
-              className={`py-2.5 text-[11px] font-semibold transition ${
+              className={`py-2.5 text-[10px] font-semibold transition ${
                 rightTab === 'preflight'
                   ? 'border-b-2 border-[#1A73E8] bg-white text-[#1A73E8]'
                   : 'text-[#64748B] hover:text-[#111827]'
               }`}
             >
               Preflight &amp; Credits
+            </button>
+            <button
+              type="button"
+              data-testid="tab-review-panel"
+              onClick={() => {
+                setRightTab('review');
+                setReviewMode(true);
+              }}
+              className={`py-2.5 text-[10px] font-semibold transition ${
+                rightTab === 'review'
+                  ? 'border-b-2 border-[#1A73E8] bg-white text-[#1A73E8]'
+                  : 'text-[#64748B] hover:text-[#111827]'
+              }`}
+            >
+              Review ({(doc?.review_comments ?? []).length})
             </button>
           </div>
 
@@ -4912,17 +5031,18 @@ export function App() {
                 </div>
 
                 <div className="space-y-2 border-t border-[#E2E7EF] pt-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                      Attribution Ledger
+                      Attribution &amp; Methods
                     </span>
                     <div className="flex gap-1">
-                      {(['plain', 'markdown', 'bibtex'] as CreditTab[]).map((tab) => (
+                      {(['plain', 'markdown', 'bibtex', 'methods'] as CreditTab[]).map((tab) => (
                         <button
                           key={tab}
                           type="button"
+                          data-testid={`credit-tab-${tab}`}
                           onClick={() => setCreditTab(tab)}
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                          className={`rounded-md px-1.5 py-0.5 text-[9px] font-medium uppercase ${
                             creditTab === tab
                               ? 'bg-[#E8F1FD] text-[#1A73E8]'
                               : 'bg-[#F1F5F9] text-[#64748B]'
@@ -4933,13 +5053,221 @@ export function App() {
                       ))}
                     </div>
                   </div>
-                  <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5 font-mono text-[10px] text-[#334155]">
+                  <pre
+                    data-testid="attribution-ledger-preview"
+                    className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5 font-mono text-[10px] text-[#334155]"
+                  >
                     {creditTab === 'plain'
                       ? preflight.attribution.plain_text
                       : creditTab === 'markdown'
                         ? preflight.attribution.markdown
-                        : preflight.attribution.bibtex || 'No external BibTeX entries.'}
+                        : creditTab === 'methods'
+                          ? (provenance?.methods_markdown ?? 'Generating provenance report...')
+                          : preflight.attribution.bibtex || 'No external BibTeX entries.'}
                   </pre>
+                  <button
+                    type="button"
+                    data-testid="btn-export-provenance"
+                    onClick={handleExportProvenance}
+                    className="w-full rounded-lg border border-[#1A73E8]/35 bg-[#E8F1FD] py-1.5 text-[11px] font-semibold text-[#1A73E8] transition hover:bg-[#D8E8FC]"
+                  >
+                    Export Provenance &amp; Methods Report
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {rightTab === 'review' && doc && (
+              <div className="space-y-3">
+                <div className="space-y-2 rounded-xl border border-[#E2E7EF] bg-[#FAFBFD] p-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-[#111827]">
+                      Git-Native Review Pins
+                    </span>
+                    <label className="flex items-center gap-1 text-[10px] text-[#475569]">
+                      <input
+                        type="checkbox"
+                        checked={reviewMode}
+                        onChange={(e) => setReviewMode(e.target.checked)}
+                      />
+                      Pin on click
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    value={reviewAuthor}
+                    onChange={(e) => setReviewAuthor(e.target.value)}
+                    placeholder="Reviewer name (e.g. Dr. Patel)"
+                    className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 text-[11px] text-[#111827]"
+                  />
+                  <textarea
+                    rows={2}
+                    data-testid="review-comment-input"
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    placeholder="Write review note, then click Pin Comment or click canvas..."
+                    className="w-full rounded-lg border border-[#D8E0EA] bg-white px-2 py-1 text-[11px] text-[#111827]"
+                  />
+                  <button
+                    type="button"
+                    data-testid="btn-add-review-comment"
+                    onClick={() => {
+                      const text = newCommentText.trim();
+                      if (!text) {
+                        return;
+                      }
+                      const board = activeBoard ?? doc.artboards[0];
+                      execute(
+                        {
+                          command: 'add_review_comment',
+                          artboard_id: board?.id ?? 'board_1',
+                          node_id: selectedNode?.id ?? null,
+                          position: {
+                            x: (board?.width_mm ?? 180) * 0.5,
+                            y: (board?.height_mm ?? 120) * 0.45,
+                          },
+                          author: reviewAuthor,
+                          body: text,
+                          timestamp_iso: new Date().toISOString(),
+                        },
+                        `Pinned review comment by ${reviewAuthor}`
+                      );
+                      setNewCommentText('');
+                      setReviewMode(true);
+                    }}
+                    className="w-full rounded-lg bg-[#1A73E8] py-1.5 text-[11px] font-semibold text-white hover:bg-[#155EC0]"
+                  >
+                    + Pin Comment to Figure
+                  </button>
+                  <p className="text-[10px] text-[#64748B]">
+                    Saved inside canonical .biofig JSON for Git PRs and automatically stripped from publication exports.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {(doc.review_comments ?? []).length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#E2E7EF] p-3 text-center text-[11px] text-[#64748B]">
+                      No review threads yet.
+                    </div>
+                  ) : (
+                    (doc.review_comments ?? []).map((comment, idx) => (
+                      <div
+                        key={comment.id}
+                        data-testid={`review-thread-${idx}`}
+                        onClick={() => setActiveCommentId(comment.id)}
+                        className={`space-y-2 rounded-xl border p-2.5 transition ${
+                          activeCommentId === comment.id
+                            ? 'border-[#1A73E8] bg-[#E8F1FD]/35'
+                            : 'border-[#E2E7EF] bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white ${
+                                comment.resolved ? 'bg-[#94A3B8]' : 'bg-[#1A73E8]'
+                              }`}
+                            >
+                              {comment.resolved ? '✓' : idx + 1}
+                            </span>
+                            <span className="font-semibold text-[#111827]">{comment.author}</span>
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              data-testid={`btn-resolve-comment-${idx}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                execute(
+                                  {
+                                    command: 'set_review_comment_resolved',
+                                    comment_id: comment.id,
+                                    resolved: !comment.resolved,
+                                  },
+                                  comment.resolved
+                                    ? 'Reopened review thread'
+                                    : 'Resolved review thread'
+                                );
+                              }}
+                              className="rounded-md border border-[#E2E7EF] bg-[#FAFBFD] px-1.5 py-0.5 text-[10px] font-medium text-[#334155] hover:bg-[#F1F5F9]"
+                            >
+                              {comment.resolved ? 'Reopen' : 'Resolve'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                execute(
+                                  { command: 'remove_review_comment', comment_id: comment.id },
+                                  'Removed review thread'
+                                );
+                              }}
+                              className="rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] text-[#D93025]"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+
+                        <p
+                          className={`text-[11px] ${
+                            comment.resolved ? 'text-[#94A3B8] line-through' : 'text-[#334155]'
+                          }`}
+                        >
+                          {comment.body}
+                        </p>
+
+                        {comment.replies.length > 0 && (
+                          <div className="space-y-1 border-l-2 border-[#E2E7EF] pl-2">
+                            {comment.replies.map((rep, rIdx) => (
+                              <div key={rIdx} className="text-[10px]">
+                                <span className="font-semibold text-[#111827]">{rep.author}: </span>
+                                <span className="text-[#475569]">{rep.body}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex gap-1">
+                          <input
+                            type="text"
+                            data-testid={`reply-input-${idx}`}
+                            value={replyDrafts[comment.id] ?? ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [comment.id]: e.target.value }))
+                            }
+                            placeholder="Reply..."
+                            className="flex-1 rounded-md border border-[#D8E0EA] bg-[#FAFBFD] px-2 py-0.5 text-[10px] text-[#111827]"
+                          />
+                          <button
+                            type="button"
+                            data-testid={`btn-reply-comment-${idx}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const reply = (replyDrafts[comment.id] ?? '').trim();
+                              if (!reply) {
+                                return;
+                              }
+                              execute(
+                                {
+                                  command: 'reply_review_comment',
+                                  comment_id: comment.id,
+                                  author: reviewAuthor,
+                                  body: reply,
+                                  timestamp_iso: new Date().toISOString(),
+                                },
+                                'Added reply to review thread'
+                              );
+                              setReplyDrafts((prev) => ({ ...prev, [comment.id]: '' }));
+                            }}
+                            className="rounded-md bg-[#E8F1FD] px-2 py-0.5 text-[10px] font-semibold text-[#1A73E8] hover:bg-[#D8E8FC]"
+                          >
+                            Reply
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}

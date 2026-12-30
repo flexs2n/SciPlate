@@ -47,6 +47,8 @@ export interface StudioRenderOptions {
   penVertices?: PointMm[] | null;
   connectorDraft?: ConnectorDraftOverlay | null;
   snapGuides?: SnapGuide[] | null;
+  reviewMode?: boolean;
+  activeCommentId?: string | null;
 }
 
 const RULER_SIZE_PX = 20;
@@ -373,6 +375,29 @@ export function renderStudioDocument(
     drawReticle(ctx, options.hoverMm, '#DC2626', 2.6);
   } else if (options.tool === 'eraser' && options.hoverMm) {
     drawReticle(ctx, options.hoverMm, '#F59E0B', 2.2);
+  }
+
+  if (options.reviewMode && doc.review_comments && doc.review_comments.length > 0) {
+    const boardComments = doc.review_comments.filter((c) => c.artboard_id === board.id);
+    boardComments.forEach((comment, idx) => {
+      const isActive = options.activeCommentId === comment.id;
+      const r = isActive ? 3.4 : 2.9;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(comment.position.x, comment.position.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = comment.resolved ? '#94A3B8' : '#1A73E8';
+      ctx.fill();
+      ctx.strokeStyle = isActive ? '#0F172A' : '#FFFFFF';
+      ctx.lineWidth = isActive ? 0.7 : 0.55;
+      ctx.stroke();
+
+      ctx.font = '700 2.5px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(comment.resolved ? '✓' : String(idx + 1), comment.position.x, comment.position.y + 0.1);
+      ctx.restore();
+    });
   }
 
   ctx.restore();

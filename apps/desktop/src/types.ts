@@ -589,6 +589,62 @@ export interface SnapGuide {
   endMm: number;
 }
 
+export interface ReviewReply {
+  author: string;
+  body: string;
+  timestamp_iso: string;
+}
+
+export interface ReviewComment {
+  id: string;
+  artboard_id: string;
+  node_id: string | null;
+  position: PointMm;
+  author: string;
+  body: string;
+  timestamp_iso: string;
+  resolved: boolean;
+  replies: ReviewReply[];
+}
+
+export interface ProvenanceReport {
+  schema_version: string;
+  title: string;
+  journal_preset: string;
+  license_policy: string;
+  preflight_passed: boolean;
+  error_count: number;
+  warning_count: number;
+  asset_provenance: Array<{
+    asset_id: string;
+    name: string;
+    author: string;
+    source: string;
+    spdx: string;
+    sha256: string;
+    adapted: boolean;
+    credit_line: string;
+  }>;
+  biostatistics_methods: Array<{
+    plot_id: string;
+    dataset_title: string;
+    plot_kind: string;
+    source_format: string;
+    group_count: number;
+    total_observations: number;
+    excluded_outliers: number;
+    summary_line: string;
+  }>;
+  mol3d_structures: Array<{
+    node_id: string;
+    label: string;
+    representation: string;
+    structure_sha256: string;
+    camera_quaternion: [number, number, number, number];
+  }>;
+  methods_markdown: string;
+}
+
 export interface BiofigDocument {
   schema_version: string;
   document_mode: 'illustration' | 'poster' | 'slides';
@@ -604,6 +660,7 @@ export interface BiofigDocument {
   assets: Record<string, EmbeddedAsset>;
   datasets?: Record<string, DatasetTable>;
   groups?: NodeGroup[];
+  review_comments?: ReviewComment[];
   nodes: SceneNode[];
 }
 

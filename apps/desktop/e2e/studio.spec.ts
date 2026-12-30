@@ -411,4 +411,32 @@ test.describe('SciPlate v2.0 Desktop Studio E2E', () => {
     await expect(page.getByTestId('status-bar')).toContainText('Applied Journal Auto-Fix');
     await expect(page.getByText(/Preflight OK \(0w\)/)).toBeVisible();
   });
+
+  test('supports Git-native pinned review comments and Provenance & Methods report export', async ({
+    page,
+  }) => {
+    await page.getByTestId('btn-toggle-review').click();
+    await page.getByTestId('review-comment-input').fill('Verify Ca2+ channel stoichiometry');
+    await page.getByTestId('btn-add-review-comment').click();
+    await expect(page.getByTestId('review-thread-0')).toContainText(
+      'Verify Ca2+ channel stoichiometry'
+    );
+
+    await page.getByTestId('reply-input-0').fill('Confirmed tetramer against PDB');
+    await page.getByTestId('btn-reply-comment-0').click();
+    await expect(page.getByTestId('review-thread-0')).toContainText(
+      'Confirmed tetramer against PDB'
+    );
+
+    await page.getByTestId('btn-resolve-comment-0').click();
+    await expect(page.getByTestId('status-bar')).toContainText('Resolved review thread');
+
+    await page.getByRole('button', { name: 'Preflight & Credits' }).click();
+    await page.getByTestId('credit-tab-methods').click();
+    await expect(page.getByTestId('attribution-ledger-preview')).toContainText(
+      '# Figure Provenance & Methods Report'
+    );
+    await page.getByTestId('btn-export-provenance').click();
+    await expect(page.getByTestId('status-bar')).toContainText('_provenance.json');
+  });
 });
