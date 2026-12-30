@@ -547,6 +547,27 @@ pub struct NodeGroup {
     pub node_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewReply {
+    pub author: String,
+    pub body: String,
+    pub timestamp_iso: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewComment {
+    pub id: String,
+    pub artboard_id: String,
+    pub node_id: Option<String>,
+    pub position: PointMm,
+    pub author: String,
+    pub body: String,
+    pub timestamp_iso: String,
+    pub resolved: bool,
+    #[serde(default)]
+    pub replies: Vec<ReviewReply>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BiofigDocument {
     pub schema_version: String,
@@ -560,6 +581,8 @@ pub struct BiofigDocument {
     pub datasets: BTreeMap<String, Arc<DatasetTable>>,
     #[serde(default)]
     pub groups: Vec<NodeGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_comments: Vec<ReviewComment>,
     pub nodes: Vec<SceneNode>,
 }
 
@@ -590,6 +613,7 @@ impl BiofigDocument {
             assets: BTreeMap::new(),
             datasets: BTreeMap::new(),
             groups: Vec::new(),
+            review_comments: Vec::new(),
             nodes: Vec::new(),
         }
     }

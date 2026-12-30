@@ -418,6 +418,232 @@ fn check_colorblind_contrast(doc: &BiofigDocument, diagnostics: &mut Vec<Preflig
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssetProvenanceEntry {
+    pub asset_id: String,
+    pub name: String,
+    pub author: String,
+    pub source: String,
+    pub spdx: String,
+    pub sha256: String,
+    pub adapted: bool,
+    pub credit_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BiostatMethodSummary {
+    pub plot_id: String,
+    pub dataset_title: String,
+    pub plot_kind: String,
+    pub source_format: String,
+    pub group_count: usize,
+    pub total_observations: usize,
+    pub excluded_outliers: usize,
+    pub summary_line: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mol3dProvenanceEntry {
+    pub node_id: String,
+    pub label: String,
+    pub representation: String,
+    pub structure_sha256: String,
+    pub camera_quaternion: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProvenanceReport {
+    pub schema_version: String,
+    pub title: String,
+    pub journal_preset: String,
+    pub license_policy: String,
+    pub preflight_passed: bool,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub asset_provenance: Vec<AssetProvenanceEntry>,
+    pub biostatistics_methods: Vec<BiostatMethodSummary>,
+    pub mol3d_structures: Vec<Mol3dProvenanceEntry>,
+    pub methods_markdown: String,
+}
+
+pub fn generate_provenance_report(doc: &BiofigDocument) -> ProvenanceReport {
+    let preflight = run_preflight(doc);
+    let spec = doc.meta.journal_preset.spec();
+
+    let asset_provenance: Vec<AssetProvenanceEntry> = preflight
+        .attribution
+        .entries
+        .iter()
+        .map(|entry| {
+            let sha256 = doc
+                .assets
+                .get(&entry.asset_id)
+                .map(|a| a.sha256.clone())
+                .unwrap_or_default();
+            AssetProvenanceEntry {
+                asset_id: entry.asset_id.clone(),
+                name: entry.name.clone(),
+                author: entry.author.clone(),
+                source: entry.source.clone(),
+                spdx: entry.spdx.clone(),
+                sha256,
+                adapted: entry.adapted,
+                credit_line: entry.credit_line.clone(),
+            }
+        })
+        .collect();
+
+    let mut biostatistics_methods = Vec::new();
+    let mut mol3d_structures = Vec::new();
+
+    for node in &doc.nodes {
+        match node {
+            SceneNode::Plot(plot) => {
+                let (dataset_title, source_format, group_count, total_observations, excluded_outliers) =
+                    if let Some(ds) = doc.datasets.get(&plot.dataset_ref) {
+                        let mut total = 0usize;
+                        let mut excl = 0usize;
+                        for g in &ds.groups {
+                            for (r_idx, row) in g.rows.iter().enumerate() {
+                                for (c_idx, cell) in row.iter().enumerate() {
+                                    if cell.is_some() {
+                                        total += 1;
+                                        if g.excluded
+                                            .get(r_idx)
+                                            .and_then(|er| er.get(c_idx))
+                                            .copied()
+                                            .unwrap_or(false)
+                                        {
+                                            excl += 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        (
+                            ds.title.clone(),
+                            ds.source_format.clone(),
+                            ds.groups.len(),
+                            total,
+                            excl,
+                        )
+                    } else {
+                        (plot.dataset_ref.clone(), "embedded".to_string(), 0, 0, 0)
+                    };
+                biostatistics_methods.push(BiostatMethodSummary {
+                    plot_id: plot.id.clone(),
+                    dataset_title,
+                    plot_kind: format!("{:?}", plot.kind),
+                    source_format,
+                    group_count,
+                    total_observations,
+                    excluded_outliers,
+                    summary_line: plot.summary_line.clone(),
+                });
+            }
+            SceneNode::Mol3d(mol) => {
+                mol3d_structures.push(Mol3dProvenanceEntry {
+                    node_id: mol.id.clone(),
+                    label: mol.label.clone(),
+                    representation: format!("{:?}", mol.representation),
+                    structure_sha256: mol.structure_sha256.clone(),
+                    camera_quaternion: mol.camera_quaternion,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    let mut md = String::new();
+    let _ = writeln!(md, "# Figure Provenance & Methods Report");
+    let _ = writeln!(md);
+    let _ = writeln!(md, "- **Figure Title:** {}", doc.meta.title);
+    let _ = writeln!(
+        md,
+        "- **Journal Specification:** {} ({:.1} × {:.1} mm)",
+        spec.label,
+        doc.artboards.first().map(|b| b.width_mm).unwrap_or(spec.width_mm),
+        doc.artboards
+            .first()
+            .map(|b| b.height_mm)
+            .unwrap_or(spec.default_height_mm)
+    );
+    let _ = writeln!(md, "- **SPDX License Policy:** {:?}", doc.meta.license_policy);
+    let _ = writeln!(
+        md,
+        "- **Preflight Status:** {} ({} errors, {} warnings)",
+        if preflight.passed { "PASSED" } else { "BLOCKED" },
+        preflight.error_count,
+        preflight.warning_count
+    );
+    let _ = writeln!(md);
+    let _ = writeln!(md, "## Methods Statement");
+    let _ = writeln!(
+        md,
+        "Scientific schematics and multi-panel plates were assembled in SciPlate v2.0 using canonical `.biofig` v{} vector specifications.",
+        doc.schema_version
+    );
+
+    if !biostatistics_methods.is_empty() {
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## Embedded Biostatistics & Data Figures");
+        for m in &biostatistics_methods {
+            let _ = writeln!(
+                md,
+                "- **{}** (`{}` · {} groups, n={} observations, {} excluded outliers, source `{}`): {}",
+                m.dataset_title,
+                m.plot_kind,
+                m.group_count,
+                m.total_observations,
+                m.excluded_outliers,
+                m.source_format,
+                m.summary_line
+            );
+        }
+    }
+
+    if !mol3d_structures.is_empty() {
+        let _ = writeln!(md);
+        let _ = writeln!(md, "## 3D Structural Models");
+        for s in &mol3d_structures {
+            let short_hash: String = s.structure_sha256.chars().take(12).collect();
+            let _ = writeln!(
+                md,
+                "- **{}** (`{}` representation · SHA-256 `{}`)",
+                s.label, s.representation, short_hash
+            );
+        }
+    }
+
+    let _ = writeln!(md);
+    let _ = writeln!(md, "## Asset Attribution & SPDX Provenance");
+    if asset_provenance.is_empty() {
+        let _ = writeln!(
+            md,
+            "All vector graphics are original programmatic SciPlate primitives (no third-party licensed assets)."
+        );
+    } else {
+        for a in &asset_provenance {
+            let short_hash: String = a.sha256.chars().take(12).collect();
+            let _ = writeln!(md, "- {} (SHA-256 `{}`)", a.credit_line, short_hash);
+        }
+    }
+
+    ProvenanceReport {
+        schema_version: doc.schema_version.clone(),
+        title: doc.meta.title.clone(),
+        journal_preset: spec.label.to_string(),
+        license_policy: format!("{:?}", doc.meta.license_policy),
+        preflight_passed: preflight.passed,
+        error_count: preflight.error_count,
+        warning_count: preflight.warning_count,
+        asset_provenance,
+        biostatistics_methods,
+        mol3d_structures,
+        methods_markdown: md,
+    }
+}
+
 fn parse_hex_rgb(hex: &str) -> Option<[f64; 3]> {
     let stripped = hex.strip_prefix('#')?;
     if stripped.len() != 6 {

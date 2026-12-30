@@ -169,6 +169,7 @@ fn render_artwork_overlay(
         assets: doc.assets.clone(),
         datasets: doc.datasets.clone(),
         groups: Vec::new(),
+        review_comments: Vec::new(),
         nodes: artwork_nodes,
     };
 

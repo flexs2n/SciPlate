@@ -192,6 +192,15 @@ pub fn export_to_directory(
             fs::write(&bib_path, &preflight.attribution.bibtex)?;
             files.push(bib_path);
         }
+
+        let provenance = biofig_core::generate_provenance_report(doc);
+        let prov_json_path = out_dir.join(format!("{}_provenance.json", stem));
+        fs::write(&prov_json_path, serde_json::to_string_pretty(&provenance)?)?;
+        files.push(prov_json_path);
+
+        let methods_md_path = out_dir.join(format!("{}_methods.md", stem));
+        fs::write(&methods_md_path, &provenance.methods_markdown)?;
+        files.push(methods_md_path);
     }
 
     Ok(ExportManifest { files, preflight })

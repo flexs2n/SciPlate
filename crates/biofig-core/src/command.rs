@@ -181,6 +181,27 @@ pub enum EditorCommand {
     JournalAutoFix {
         artboard_id: String,
     },
+    AddReviewComment {
+        artboard_id: String,
+        node_id: Option<String>,
+        position: PointMm,
+        author: String,
+        body: String,
+        timestamp_iso: String,
+    },
+    ReplyReviewComment {
+        comment_id: String,
+        author: String,
+        body: String,
+        timestamp_iso: String,
+    },
+    SetReviewCommentResolved {
+        comment_id: String,
+        resolved: bool,
+    },
+    RemoveReviewComment {
+        comment_id: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -578,6 +599,87 @@ impl EditorSession {
             }
             EditorCommand::JournalAutoFix { artboard_id } => {
                 self.apply_journal_auto_fix(&artboard_id)
+            }
+            EditorCommand::AddReviewComment {
+                artboard_id,
+                node_id,
+                position,
+                author,
+                body,
+                timestamp_iso,
+            } => {
+                let trimmed = body.trim();
+                if trimmed.is_empty() {
+                    return false;
+                }
+                let id = self.next_id("comment");
+                self.document.review_comments.push(crate::schema::ReviewComment {
+                    id,
+                    artboard_id,
+                    node_id,
+                    position,
+                    author: if author.trim().is_empty() {
+                        "Reviewer".to_string()
+                    } else {
+                        author.trim().to_string()
+                    },
+                    body: trimmed.to_string(),
+                    timestamp_iso,
+                    resolved: false,
+                    replies: Vec::new(),
+                });
+                true
+            }
+            EditorCommand::ReplyReviewComment {
+                comment_id,
+                author,
+                body,
+                timestamp_iso,
+            } => {
+                let trimmed = body.trim();
+                if trimmed.is_empty() {
+                    return false;
+                }
+                if let Some(comment) = self
+                    .document
+                    .review_comments
+                    .iter_mut()
+                    .find(|c| c.id == comment_id)
+                {
+                    comment.replies.push(crate::schema::ReviewReply {
+                        author: if author.trim().is_empty() {
+                            "Author".to_string()
+                        } else {
+                            author.trim().to_string()
+                        },
+                        body: trimmed.to_string(),
+                        timestamp_iso,
+                    });
+                    true
+                } else {
+                    false
+                }
+            }
+            EditorCommand::SetReviewCommentResolved {
+                comment_id,
+                resolved,
+            } => {
+                if let Some(comment) = self
+                    .document
+                    .review_comments
+                    .iter_mut()
+                    .find(|c| c.id == comment_id)
+                {
+                    comment.resolved = resolved;
+                    true
+                } else {
+                    false
+                }
+            }
+            EditorCommand::RemoveReviewComment { comment_id } => {
+                let before = self.document.review_comments.len();
+                self.document.review_comments.retain(|c| c.id != comment_id);
+                self.document.review_comments.len() != before
             }
         }
     }

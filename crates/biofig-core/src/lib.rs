@@ -47,14 +47,16 @@ pub use poster::{
     poster_header_rect, reflow_poster_artboard,
 };
 pub use preflight::{
-    AttributionEntry, AttributionLedger, DiagnosticCategory, DiagnosticSeverity,
-    PreflightDiagnostic, PreflightReport, generate_attribution_ledger, run_preflight,
+    AssetProvenanceEntry, AttributionEntry, AttributionLedger, BiostatMethodSummary,
+    DiagnosticCategory, DiagnosticSeverity, Mol3dProvenanceEntry, PreflightDiagnostic,
+    PreflightReport, ProvenanceReport, generate_attribution_ledger, generate_provenance_report,
+    run_preflight,
 };
 pub use schema::{
     Artboard, AssetOrigin, BasicShapeKind, BiofigDocument, BrandKitTheme, DocumentMeta,
     DocumentMode, EmbeddedAsset, ExplodedBrushNode, GelAnnotation, ImageCrop, ImageNode,
-    LadderMarker, LicensePolicy, NodeGroup, SCHEMA_VERSION, ScaleBarSpec, SceneNode, ShapeNode,
-    VectorPathNode,
+    LadderMarker, LicensePolicy, NodeGroup, ReviewComment, ReviewReply, SCHEMA_VERSION,
+    ScaleBarSpec, SceneNode, ShapeNode, VectorPathNode,
 };
 pub use slides::{
     SlideAspectRatio, SlideMasterConfig, build_conference_poster_document,
@@ -1005,5 +1007,53 @@ mod tests {
         } else {
             panic!("tiny_note missing");
         }
+    }
+
+    #[test]
+    fn pins_review_comments_without_leaking_to_svg_and_generates_provenance_methods_report() {
+        let mut session = EditorSession::new(build_pathway_template("gpcr_signaling").unwrap());
+        assert!(session.execute(EditorCommand::AddReviewComment {
+            artboard_id: "board_1".to_string(),
+            node_id: Some("gpcr_1".to_string()),
+            position: PointMm::new(62.0, 38.0),
+            author: "Dr. Chen (PI)".to_string(),
+            body: "Check TM6 tilt angle against PDB 3SN6".to_string(),
+            timestamp_iso: "2026-12-30T12:00:00Z".to_string(),
+        }));
+        assert_eq!(session.document.review_comments.len(), 1);
+        let cid = session.document.review_comments[0].id.clone();
+
+        assert!(session.execute(EditorCommand::ReplyReviewComment {
+            comment_id: cid.clone(),
+            author: "Alex (PhD)".to_string(),
+            body: "Updated quaternion and verified cel outline".to_string(),
+            timestamp_iso: "2026-12-30T12:15:00Z".to_string(),
+        }));
+        assert_eq!(session.document.review_comments[0].replies.len(), 1);
+
+        assert!(session.execute(EditorCommand::SetReviewCommentResolved {
+            comment_id: cid.clone(),
+            resolved: true,
+        }));
+        assert!(session.document.review_comments[0].resolved);
+
+        let svg = render_document_to_svg(&session.document, None);
+        assert!(!svg.contains("Check TM6 tilt angle"));
+        assert!(!svg.contains("Dr. Chen"));
+
+        let json = session.document.to_canonical_json().expect("canonical json");
+        let parsed = BiofigDocument::from_json(&json).expect("roundtrip");
+        assert_eq!(parsed.review_comments.len(), 1);
+        assert_eq!(parsed.review_comments[0].replies.len(), 1);
+
+        let report = generate_provenance_report(&session.document);
+        assert!(report.preflight_passed);
+        assert!(!report.mol3d_structures.is_empty());
+        assert!(report.methods_markdown.contains("# Figure Provenance & Methods Report"));
+        assert!(report.methods_markdown.contains("3D Structural Models"));
+        assert!(report.methods_markdown.contains("SPDX Provenance"));
+
+        assert!(session.execute(EditorCommand::RemoveReviewComment { comment_id: cid }));
+        assert!(session.document.review_comments.is_empty());
     }
 }
